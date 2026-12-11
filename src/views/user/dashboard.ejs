@@ -43,6 +43,32 @@
 
     <div class="pay-status" data-pay-status hidden></div>
 
+    <% if (pay.gateway === 'duitku') { %>
+    <div class="qris-wrap" data-qris-wrap>
+      <div class="qris-start" data-qris-start hidden>
+        <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
+        <p class="muted small">Klik <b>Bayar dengan QRIS</b>, lalu scan QR dengan ShopeePay (atau e-wallet / m-banking lain yang mendukung QRIS). Order otomatis <b>Lunas</b> setelah pembayaran berhasil, tanpa upload bukti.</p>
+      </div>
+      <div class="qris-box" data-qris-box hidden>
+        <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
+        <img class="qris-img" data-qris-img alt="Kode QRIS untuk dibayar" hidden>
+        <a class="btn btn-sm btn-primary" data-qris-link target="_blank" rel="noopener" hidden>Buka halaman pembayaran</a>
+        <div class="qris-amount"><span>Bayar tepat</span><strong data-qris-amount>–</strong></div>
+        <div class="qris-timer" data-qris-timer></div>
+        <div class="muted small" data-qris-meta></div>
+        <div class="qris-actions">
+          <a class="btn btn-sm btn-ghost" data-qris-download download="qris.png" hidden>⬇ Simpan QR</a>
+          <button type="button" class="btn btn-sm btn-ghost" data-qris-cancel>Batalkan QR</button>
+        </div>
+        <p class="muted small qris-wait"><span class="dot-pulse"></span> Menunggu pembayaran… halaman ini diperbarui otomatis.</p>
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Tutup</button>
+      <button type="button" class="btn btn-primary" data-qris-create hidden>Bayar dengan QRIS</button>
+    </div>
+    <% } else { %>
     <div data-pay-form-wrap>
       <div class="pay-account">
         <span class="pay-account-label">Pembayaran hanya ke</span>
@@ -68,6 +94,7 @@
       <button type="button" class="btn btn-ghost" data-close>Tutup</button>
       <button type="submit" class="btn btn-primary" form="proof-form" data-proof-submit>Kirim bukti bayar</button>
     </div>
+    <% } %>
   </div>
 </dialog>
 

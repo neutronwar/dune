@@ -9,6 +9,8 @@ const payConfig = require('../config/payment');
 const { detectImage, saveProof, removeProof, proofPath } = require('../utils/proofs');
 const { formatRupiah } = require('../utils/helpers');
 const telegram = require('../telegram');
+const qris = require('../qris');
+const duitku = require('../duitku');
 
 const router = express.Router();
 
@@ -26,8 +28,18 @@ function normalizeLink(raw) {
   return url.toString();
 }
 
+// Data pembayaran untuk view (tanpa API key)
+const payView = {
+  gateway: payConfig.gateway,
+  methodLabel: payConfig.duitku.methodLabel,
+  method: payConfig.method,
+  account: payConfig.account,
+  name: payConfig.name,
+  proofMaxMb: payConfig.proofMaxMb,
+};
+
 const renderPage = (req, res, { status = 200, error = null, link = '' } = {}) =>
-  res.status(status).render('user/dashboard', { title: 'Order', orderError: error, link, price: Order.PRICE, pay: payConfig });
+  res.status(status).render('user/dashboard', { title: 'Order', orderError: error, link, price: Order.PRICE, pay: payView });
 
 router.get('/dashboard', requireAuth, (req, res) => renderPage(req, res));
 
@@ -41,16 +53,21 @@ router.get('/api/orders', requireAuth, async (req, res) => {
 // Ringkasan tagihan untuk tombol Pay: jumlah order belum dibayar x harga per order
 router.get('/api/payment', requireAuth, async (req, res) => {
   const filter = Order.billableFilter(req.user._id);
+  // QR aktif (status disinkronkan ke Duitku lebih dulu, dibatasi agar tidak terlalu sering)
+  const active = payConfig.gateway === 'duitku' ? await qris.activeFor(req.user._id) : null;
   const [count, orders, pending, latest] = await Promise.all([
     Order.countDocuments(filter),
     Order.find(filter).select('code createdAt').sort({ createdAt: -1 }).limit(100),
     Payment.aggregate([
-      { $match: { user: req.user._id, status: 'pending' } },
+      { $match: { user: req.user._id, status: 'pending', ...Payment.MANUAL } },
       { $group: { _id: null, count: { $sum: '$count' }, amount: { $sum: '$amount' }, proofs: { $sum: 1 } } },
     ]),
-    Payment.findOne({ user: req.user._id }).sort({ createdAt: -1 }).select('status amount count note createdAt reviewedAt'),
+    Payment.findOne({ user: req.user._id }).sort({ createdAt: -1 }).select('status amount count note gateway createdAt reviewedAt'),
   ]);
   res.json({
+    gateway: payConfig.gateway, // 'duitku' (QRIS) atau 'manual' (upload bukti)
+    methodLabel: payConfig.duitku.methodLabel,
+    qris: active ? await qris.qrisPayload(active) : null,
     count,
     price: Order.PRICE,
     total: count * Order.PRICE,
@@ -62,7 +79,7 @@ router.get('/api/payment', requireAuth, async (req, res) => {
     pending: { orders: pending[0]?.count || 0, amount: pending[0]?.amount || 0, proofs: pending[0]?.proofs || 0 },
     // Bukti bayar terakhir (untuk menampilkan status/alasan ditolak)
     latest: latest
-      ? { status: latest.status, amount: latest.amount, count: latest.count, note: latest.note, createdAt: latest.createdAt, reviewedAt: latest.reviewedAt }
+      ? { status: latest.status, gateway: latest.gateway || 'manual', amount: latest.amount, count: latest.count, note: latest.note, createdAt: latest.createdAt, reviewedAt: latest.reviewedAt }
       : null,
   });
 });
@@ -82,8 +99,11 @@ function payReply(req, res, { ok = true, status, message, data = {} }) {
   res.redirect('/dashboard');
 }
 
-// User mengirim bukti bayar untuk SEMUA tagihannya saat ini (order belum dibayar)
+// User mengirim bukti bayar untuk SEMUA tagihannya saat ini (order belum dibayar). Hanya jika Duitku tidak aktif.
 router.post('/payments', requireAuth, (req, res, next) => {
+  if (payConfig.gateway === 'duitku') {
+    return payReply(req, res, { ok: false, status: 409, message: `Pembayaran manual tidak tersedia. Bayar lewat ${payConfig.duitku.methodLabel} di menu Pay.` });
+  }
   proofUpload(req, res, async (err) => {
     try {
       if (err) {
@@ -135,6 +155,55 @@ router.post('/payments', requireAuth, (req, res, next) => {
       next(e);
     }
   });
+});
+
+/* ---------------------------- QRIS (Duitku) ---------------------------- */
+
+const qrisError = (res, e) => {
+  if (e.expose) return res.status(e.status || 400).json({ ok: false, error: e.message });
+  throw e;
+};
+
+// Buat QR untuk semua tagihan saat ini (atau kembalikan QR yang masih berlaku)
+router.post('/payments/qris', requireAuth, async (req, res) => {
+  if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Pembayaran QRIS tidak aktif.' });
+  try {
+    const { payment, created } = await qris.createFor(req.user);
+    res.status(created ? 201 : 200).json({
+      ok: true,
+      message: created ? `QR ${formatRupiah(payment.amount)} untuk ${payment.count} order siap dibayar.` : 'QR yang masih berlaku ditampilkan.',
+      qris: await qris.qrisPayload(payment),
+    });
+  } catch (e) {
+    qrisError(res, e);
+  }
+});
+
+// Batalkan QR aktif: order kembali Belum bayar
+router.post('/payments/:id/cancel', requireAuth, async (req, res) => {
+  try {
+    const p = await qris.cancelFor(req.user._id, req.params.id);
+    const message = {
+      cancelled: 'QR dibatalkan. Order kembali Belum bayar.',
+      approved: 'Pembayaran ini sudah diterima, order sudah Lunas.',
+      expired: 'QR sudah kedaluwarsa. Order kembali Belum bayar.',
+    }[p?.status] || 'Status pembayaran diperbarui.';
+    res.json({ ok: true, status: p?.status, message });
+  } catch (e) {
+    qrisError(res, e);
+  }
+});
+
+// Callback dari server Duitku (tanpa login; keaslian dicek dari signature)
+router.post('/payments/duitku/callback', async (req, res) => {
+  if (payConfig.gateway !== 'duitku') return res.status(404).send('Not found');
+  if (!duitku.verifyCallback(req.body)) {
+    console.log('[duitku] callback ditolak: signature/merchantCode tidak valid');
+    return res.status(400).send('Invalid signature');
+  }
+  const result = await qris.handleCallback(req.body);
+  if (!result.ok) console.log(`[duitku] callback ${req.body.merchantOrderId}: ${result.reason}`);
+  res.status(200).send('SUCCESS');
 });
 
 // Lapor kurang: order Selesai dibuka lagi menjadi Diproses agar diproses ulang.

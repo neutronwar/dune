@@ -22,7 +22,8 @@
     "express-session": "^1.19.0",
     "method-override": "^3.0.0",
     "mongoose": "^9.13.4",
-    "multer": "^2.5.0"
+    "multer": "^2.5.0",
+    "qrcode": "^1.5.4"
   },
   "private": true,
   "engines": {

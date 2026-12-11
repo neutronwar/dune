@@ -274,7 +274,7 @@ router.patch('/orders/:id/payment', async (req, res) => {
   );
   if (!order) throw notFound();
   publishOrder('updated', order);
-  const message = { paid: 'Order ditandai Lunas.', pending: 'Order ditandai Menunggu verifikasi.', unpaid: 'Order ditandai Belum bayar.' }[paymentStatus];
+  const message = { paid: 'Order ditandai Lunas.', pending: 'Order ditandai Menunggu pembayaran.', unpaid: 'Order ditandai Belum bayar.' }[paymentStatus];
   reply(req, res, { message, redirect: back, data: { order: orderPayload(order) } });
 });
 

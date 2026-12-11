@@ -10,12 +10,13 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 - Riwayat order dalam DataTable (cari, urutkan kolom, paginasi) beserta statusnya: Menunggu, Diproses, Selesai, Dibatalkan
 - Status pembayaran tiap order (default **Belum bayar**) dan tombol **Pay**: menampilkan tagihan = jumlah order belum dibayar × `ORDER_PRICE` (default Rp10.000). Order yang dibatalkan tidak ditagihkan.
 - **Lapor kurang** pada order yang sudah Selesai: user mengisi jumlah yang kurang (1–target) dan catatan opsional; order kembali **Diproses** dengan progres dimundurkan (mis. kurang 3 → 7/10) agar admin memproses ulang. Laporan tampil di tabel Order admin dan dikirim ke Telegram.
-- Di dialog Pay: tujuan transfer (`PAYMENT_METHOD`, `PAYMENT_ACCOUNT`, `PAYMENT_NAME`) dan upload **bukti bayar** (JPG/PNG/WEBP, maks. `PROOF_MAX_MB`). Setelah dikirim, order berstatus **Menunggu verifikasi** sampai admin menyetujui (Lunas) atau menolak (kembali Belum bayar, alasan terlihat oleh user).
+- Di dialog Pay, jika **Duitku** aktif: tombol **Bayar dengan QRIS** membuat QR **ShopeePay QRIS** untuk semua tagihan. User scan QR (atau simpan QR / buka halaman bayar Duitku), dan order otomatis **Lunas** setelah Duitku mengonfirmasi pembayaran, tanpa upload bukti. QR berlaku `DUITKU_EXPIRY_MINUTES` menit dan bisa dibatalkan. Selama menunggu, order berstatus **Menunggu pembayaran**.
+- Jika Duitku tidak aktif (pembayaran manual): tujuan transfer (`PAYMENT_METHOD`, `PAYMENT_ACCOUNT`, `PAYMENT_NAME`) dan upload **bukti bayar** (JPG/PNG/WEBP, maks. `PROOF_MAX_MB`). Order menunggu sampai admin menyetujui (Lunas) atau menolak (kembali Belum bayar, alasan terlihat oleh user).
 
 **Admin** (`/admin`)
 - Dashboard: total user, total order (dan order hari ini), jumlah per status, order dan user terbaru
 - Kelola order: filter status, cari berdasarkan link/code/nama/username, ubah status, tandai pembayaran Lunas/Belum bayar, hapus
-- Pembayaran (`/admin/payments`): tab **Verifikasi** bukti bayar (lihat foto, Setujui/Tolak), ringkasan belum dibayar / total lunas / lunas hari ini, tagihan per user (tombol **Tandai lunas** melunasi semua tagihan user sekaligus), riwayat lunas (bisa dibatalkan). Nominal lunas disimpan saat pelunasan, sehingga riwayat tidak berubah jika `ORDER_PRICE` diganti.
+- Pembayaran (`/admin/payments`): tab **Verifikasi** bukti bayar manual (lihat foto, Setujui/Tolak) dan transaksi QRIS (QR belum dibayar, lunas, kedaluwarsa, dibatalkan; tombol **Cek status** menanyakan langsung ke Duitku), ringkasan belum dibayar / total lunas / lunas hari ini, tagihan per user (tombol **Tandai lunas** melunasi semua tagihan user sekaligus), riwayat lunas (bisa dibatalkan). Nominal lunas disimpan saat pelunasan, sehingga riwayat tidak berubah jika `ORDER_PRICE` diganti.
 - Kelola user: cari/filter, tambah, edit (termasuk role & reset password), aktifkan/nonaktifkan, hapus (order milik user ikut terhapus)
 - Files (`/admin/files`): upload banyak file sekaligus (klik atau seret & lepas, dengan progress), cari, urutkan, download, hapus. Jumlah download tercatat.
 
@@ -33,9 +34,17 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 - File selalu dikirim sebagai unduhan (`Content-Disposition: attachment`, `nosniff`), tidak pernah dibuka langsung di browser.
 - Folder `uploads/` tidak ikut git; sertakan dalam backup bersama database.
 
+**Pembayaran QRIS (Duitku)**
+- Daftar di Duitku, buat proyek, lalu isi `DUITKU_MERCHANT_CODE` dan `DUITKU_API_KEY` di `.env`. Pastikan metode **ShopeePay QRIS** (kode `SP`) aktif di proyek. Metode lain bisa dipakai lewat `DUITKU_PAYMENT_METHOD`.
+- `DUITKU_SANDBOX=true` (default) memakai sandbox untuk uji coba; set `false` untuk production.
+- Isi `APP_URL` dengan alamat publik aplikasi. Callback Duitku dikirim ke `APP_URL/payments/duitku/callback` (signature diverifikasi, nominal harus cocok dengan tagihan). Daftarkan URL itu juga di pengaturan proyek Duitku.
+- Jika callback tidak bisa sampai (mis. aplikasi di localhost), status tetap dicek ke Duitku secara berkala (tiap ±30 detik di server, dan tiap 5 detik saat dialog Pay terbuka), jadi order tetap Lunas otomatis, hanya sedikit lebih lambat.
+- QR yang kedaluwarsa, gagal, atau dibatalkan mengembalikan order ke **Belum bayar**. Jika pembayaran ternyata masuk setelah itu, order tetap dilunasi dan admin mendapat peringatan di Telegram (cek kemungkinan bayar ganda).
+- Jika `DUITKU_MERCHANT_CODE` / `DUITKU_API_KEY` kosong, aplikasi memakai pembayaran manual (upload bukti bayar) seperti sebelumnya.
+
 **Notifikasi Telegram**
 - Isi `TELEGRAM_BOT_TOKEN` di `.env`. Bot memakai long polling, jadi tidak perlu webhook/domain publik.
-- Di chat pribadi atau grup bersama bot, ketik `/set` agar chat itu menerima notifikasi setiap ada bukti bayar baru (foto bukti + detail tagihan) dan laporan kurang dari user, `/unset` untuk berhenti, `/status` untuk melihat status.
+- Di chat pribadi atau grup bersama bot, ketik `/set` agar chat itu menerima notifikasi setiap ada bukti bayar baru (foto bukti + detail tagihan), pembayaran QRIS yang diterima, dan laporan kurang dari user, `/unset` untuk berhenti, `/status` untuk melihat status.
 - Opsional `TELEGRAM_SET_SECRET`: jika diisi, `/set` wajib memakai kode (`/set kode`) agar orang lain tidak bisa ikut menerima notifikasi.
 - Opsional `APP_URL` untuk link verifikasi di pesan notifikasi.
 - Hanya satu instance aplikasi yang bisa menerima perintah bot dalam satu waktu; jalankan bot di server produksi saja (kosongkan token di lokal).
@@ -85,7 +94,9 @@ Segera ganti password tersebut setelah login.
 src/
   app.js               # setup Express, session, routing, error handler
   realtime.js          # Server-Sent Events: publish & stream /events
-  telegram.js          # bot Telegram: /set /unset & notifikasi bukti bayar
+  telegram.js          # bot Telegram: /set /unset & notifikasi pembayaran
+  duitku.js            # klien API Duitku (buat transaksi, cek status, validasi callback)
+  qris.js              # alur QRIS: buat/batalkan QR, callback, pengecek status berkala
   seed.js              # admin awal + data contoh
   config/db.js         # koneksi MongoDB
   models/              # User, Order, Payment, File, TelegramChat

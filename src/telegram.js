@@ -140,8 +140,10 @@ function stop() {
   running = false;
 }
 
-// Kirim notifikasi bukti bayar baru ke semua chat yang aktif. Tidak pernah melempar error.
-async function notifyPayment(payment, user, proofPath) {
+// Kirim notifikasi pembayaran ke semua chat yang aktif. Tidak pernah melempar error.
+// - manual: bukti bayar baru (dengan foto, perlu diverifikasi admin)
+// - duitku: pembayaran QRIS diterima (otomatis Lunas, proofPath null)
+async function notifyPayment(payment, user, proofPath, { extra = '' } = {}) {
   if (!TOKEN) return { sent: 0 };
   let chats;
   try {
@@ -155,24 +157,31 @@ async function notifyPayment(payment, user, proofPath) {
   const codes = payment.codes.filter(Boolean);
   let codeText = codes.join(', ');
   if (codeText.length > 400) codeText = `${codeText.slice(0, 400)}… (${codes.length} code)`;
+  const isGateway = payment.gateway === 'duitku';
   const caption = [
-    '💳 <b>Bukti pembayaran baru</b>',
+    isGateway ? '✅ <b>Pembayaran QRIS diterima</b> — order otomatis Lunas' : '💳 <b>Bukti pembayaran baru</b>',
     '',
     `👤 ${escHtml(user?.name || '-')} (@${escHtml(user?.username || '-')})`,
     `🧾 ${payment.count} order × ${formatRupiah(payment.price)}`,
     `💰 Total: <b>${formatRupiah(payment.amount)}</b>`,
     `🏦 Metode: ${escHtml(payment.method)}`,
+    isGateway && payment.duitku?.reference ? `🔗 Ref Duitku: <code>${escHtml(payment.duitku.reference)}</code>` : '',
     codeText ? `🔖 Code: <code>${escHtml(codeText)}</code>` : '',
-    `🕒 ${new Date(payment.createdAt).toLocaleString('id-ID', { timeZone: process.env.TZ || 'Asia/Jakarta' })}`,
+    `🕒 ${new Date(isGateway ? payment.duitku?.paidAt || Date.now() : payment.createdAt).toLocaleString('id-ID', { timeZone: process.env.TZ || 'Asia/Jakarta' })}`,
+    extra ? `\n${escHtml(extra)}` : '',
     '',
-    APP_URL ? `Verifikasi: ${escHtml(APP_URL)}/admin/payments#verifikasi` : 'Verifikasi di menu Pembayaran → Verifikasi',
-  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n').slice(0, 1024);
+    isGateway
+      ? (APP_URL ? `Riwayat: ${escHtml(APP_URL)}/admin/payments#riwayat` : '')
+      : (APP_URL ? `Verifikasi: ${escHtml(APP_URL)}/admin/payments#verifikasi` : 'Verifikasi di menu Pembayaran → Verifikasi'),
+  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n').trim().slice(0, 1024);
 
   let file = null;
-  try {
-    file = await fs.promises.readFile(proofPath);
-  } catch (e) {
-    log('file bukti tidak bisa dibaca:', e.message);
+  if (proofPath) {
+    try {
+      file = await fs.promises.readFile(proofPath);
+    } catch (e) {
+      log('file bukti tidak bisa dibaca:', e.message);
+    }
   }
 
   let sent = 0;

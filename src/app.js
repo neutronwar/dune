@@ -11,6 +11,7 @@ const { runMigrations } = require('./config/migrate');
 const { loadUser, requireAuth } = require('./middleware/auth');
 const { sseHandler } = require('./realtime');
 const telegram = require('./telegram');
+const qris = require('./qris');
 const helpers = require('./utils/helpers');
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -140,6 +141,7 @@ connectDB()
     await runMigrations();
     app.listen(PORT, () => console.log(`DuneEvent berjalan di http://localhost:${PORT}`));
     telegram.start(); // bot notifikasi pembayaran (nonaktif jika TELEGRAM_BOT_TOKEN kosong)
+    qris.start(); // pembayaran QRIS Duitku (nonaktif jika DUITKU_MERCHANT_CODE / DUITKU_API_KEY kosong)
   })
   .catch((err) => {
     console.error(explainDbError(err));

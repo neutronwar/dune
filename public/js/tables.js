@@ -5,7 +5,7 @@
   /* ------------------------------ Utilitas ------------------------------ */
 
   const STATUS_LABEL = { pending: 'Menunggu', processing: 'Diproses', completed: 'Selesai', cancelled: 'Dibatalkan' };
-  const PAYMENT_LABEL = { unpaid: 'Belum bayar', pending: 'Menunggu verifikasi', paid: 'Lunas' };
+  const PAYMENT_LABEL = { unpaid: 'Belum bayar', pending: 'Menunggu pembayaran', paid: 'Lunas' };
   const rupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
 
   const LANG = {
@@ -691,10 +691,13 @@
     /* ---- Verifikasi bukti bayar ---- */
     const verifyTable = document.querySelector('table[data-table="admin-pay-verify"]');
     const verifyStatus = document.querySelector('[data-verify-status]');
-    const REVIEW_LABEL = { pending: 'Menunggu verifikasi', approved: 'Disetujui', rejected: 'Ditolak' };
+    const REVIEW_LABEL = { pending: 'Menunggu verifikasi', approved: 'Disetujui', rejected: 'Ditolak', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
+    const QRIS_LABEL = { pending: 'Menunggu pembayaran', approved: 'Lunas (otomatis)' };
+    const isQris = (p) => p.gateway === 'duitku';
     const reviewBadge = (p) => {
-      const b = `<span class="badge review-${esc(p.status)}">${esc(REVIEW_LABEL[p.status] || p.status)}</span>`;
-      const by = p.reviewedBy ? `oleh @${esc(p.reviewedBy.username)}` : '';
+      const label = (isQris(p) && QRIS_LABEL[p.status]) || REVIEW_LABEL[p.status] || p.status;
+      const b = `<span class="badge review-${esc(p.status)}">${esc(label)}</span>`;
+      const by = p.reviewedBy ? `oleh @${esc(p.reviewedBy.username)}` : isQris(p) && p.status === 'pending' && p.expiresAt ? `berlaku s.d. ${esc(fmtTime(p.expiresAt))}` : '';
       const note = p.note ? `“${esc(p.note)}”` : '';
       return [by, note].some(Boolean) ? html.stack(b, [by, note].filter(Boolean).join(' · ')) : b;
     };
@@ -707,7 +710,7 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[0, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari code, nama, atau username…', emptyTable: 'Tidak ada bukti bayar.' },
+      language: { ...LANG, searchPlaceholder: 'Cari code, nama, atau username…', emptyTable: 'Tidak ada data pembayaran.' },
       ajax: serverAjax('/admin/payments/api/verifications', () => ({ status: verifyStatus ? verifyStatus.value : 'pending' })),
       columns: [
         { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
@@ -718,12 +721,16 @@
         },
         {
           data: 'proofUrl', orderable: false,
-          render: (u, t, p) => `<button type="button" class="proof-thumb" data-view-proof="${esc(p.id)}" title="Lihat bukti bayar"><img src="${esc(u)}" alt="Bukti bayar" loading="lazy"></button>`,
+          render: (u, t, p) => (isQris(p)
+            ? html.stack(`<span class="badge gw-qris">QRIS · Duitku</span>`, p.reference ? `<span class="code-text">${esc(p.reference)}</span>` : '')
+            : `<button type="button" class="proof-thumb" data-view-proof="${esc(p.id)}" title="Lihat bukti bayar"><img src="${esc(u)}" alt="Bukti bayar" loading="lazy"></button>`),
         },
         { data: 'status', orderable: false, render: (s, t, p) => reviewBadge(p) },
         {
           data: null, orderable: false, className: 'actions dt-right',
-          render: (d, t, p) => (p.status === 'pending'
+          render: (d, t, p) => (isQris(p)
+            ? (p.status === 'pending' ? `<button type="button" class="btn btn-sm btn-ghost" data-check-qris="${esc(p.id)}">↻ Cek status</button>` : '')
+            : p.status === 'pending'
             ? `<button type="button" class="btn btn-sm btn-primary" data-approve="${esc(p.id)}">✓ Setujui</button> <button type="button" class="btn btn-sm btn-danger" data-reject="${esc(p.id)}">Tolak</button>`
             : `<button type="button" class="btn btn-sm btn-ghost" data-view-proof="${esc(p.id)}">Lihat</button>`),
         },
@@ -813,7 +820,13 @@
       const view = e.target.closest('[data-view-proof]');
       const ok = e.target.closest('[data-approve]');
       const no = e.target.closest('[data-reject]');
-      if (view) openProof(view.dataset.viewProof);
+      const check = e.target.closest('[data-check-qris]');
+      if (check) {
+        check.disabled = true;
+        try { toast((await api('POST', `/admin/payments/${check.dataset.checkQris}/check`)).message); } catch (err) { toast(err.message, 'error'); }
+        check.disabled = false;
+        reloadAll();
+      } else if (view) openProof(view.dataset.viewProof);
       else if (ok) { ok.disabled = true; if (!(await reviewPayment(ok.dataset.approve, true))) ok.disabled = false; }
       else if (no) { no.disabled = true; if (!(await reviewPayment(no.dataset.reject, false))) no.disabled = false; }
     });
@@ -987,61 +1000,170 @@
     let proofMaxMb = 5; // diperbarui dari server
 
     function renderPay(p) {
+      const prev = lastPay;
       lastPay = p;
+      const qr = p.qris || null;
       const amount = document.querySelector('[data-pay-amount]');
-      if (amount) amount.textContent = p.count ? `· ${rupiah(p.total)}` : '';
-      payBtn?.classList.toggle('has-bill', p.count > 0);
-      if (!payDialog) return;
-      q('[data-pay-count]').textContent = `${p.count} order`;
-      q('[data-pay-price]').textContent = rupiah(p.price);
-      q('[data-pay-total]').textContent = rupiah(p.total);
-      q('[data-pay-formula]').textContent = p.count ? `${p.count} × ${rupiah(p.price)} = ${rupiah(p.total)}` : 'Tidak ada tagihan. Semua order sudah dibayar.';
-      const codes = q('[data-pay-codes]');
-      codes.hidden = !p.orders.length;
-      codes.innerHTML = p.orders
-        .map((o) => `<li><span class="code-text">${o.code ? esc(o.code) : '—'}</span><small class="muted">${esc(fmtDateTime(o.createdAt))}</small></li>`)
-        .join('') + (p.count > p.orders.length ? `<li class="muted small">…dan ${p.count - p.orders.length} order lainnya</li>` : '');
+      if (amount) amount.textContent = qr ? '· menunggu QRIS' : p.count ? `· ${rupiah(p.total)}` : '';
+      payBtn?.classList.toggle('has-bill', p.count > 0 || Boolean(qr));
 
-      // Tujuan transfer
-      if (p.account) {
+      // QR sebelumnya baru saja lunas
+      if (prev?.qris && !qr && p.latest?.status === 'approved') toast(`✅ Pembayaran ${rupiah(p.latest.amount)} diterima. Order sudah Lunas.`);
+      if (!payDialog) return;
+
+      // Ringkasan: saat ada QR aktif, tampilkan isi QR tersebut
+      const count = qr ? qr.count : p.count;
+      const total = qr ? qr.amount : p.total;
+      q('[data-pay-count]').textContent = `${count} order`;
+      q('[data-pay-price]').textContent = rupiah(p.price);
+      q('[data-pay-total]').textContent = rupiah(total);
+      q('[data-pay-formula]').textContent = qr
+        ? `${qr.count} × ${rupiah(p.price)} = ${rupiah(qr.amount)}${p.count ? ` · ${p.count} order baru bisa dibayar setelah QR ini selesai` : ''}`
+        : p.count ? `${p.count} × ${rupiah(p.price)} = ${rupiah(p.total)}` : 'Tidak ada tagihan. Semua order sudah dibayar.';
+      const codes = q('[data-pay-codes]');
+      const list = qr ? qr.codes.map((c) => ({ code: c })) : p.orders;
+      codes.hidden = !list.length;
+      codes.innerHTML = list
+        .map((o) => `<li><span class="code-text">${o.code ? esc(o.code) : '—'}</span>${o.createdAt ? `<small class="muted">${esc(fmtDateTime(o.createdAt))}</small>` : ''}</li>`)
+        .join('') + (!qr && p.count > p.orders.length ? `<li class="muted small">…dan ${p.count - p.orders.length} order lainnya</li>` : '');
+
+      // Tujuan transfer (manual)
+      if (p.account && q('[data-pay-method]')) {
         q('[data-pay-method]').textContent = p.account.method || 'GoPay';
         q('[data-pay-number]').textContent = p.account.number || '-';
         q('[data-pay-name]').textContent = p.account.name || '-';
       }
       if (p.proofMaxMb) proofMaxMb = p.proofMaxMb;
 
-      // Status bukti bayar
+      // Status pembayaran
       const st = q('[data-pay-status]');
       let msg = '';
       let cls = '';
       if (p.pending?.proofs) {
         msg = `⏳ Bukti bayar <b>${rupiah(p.pending.amount)}</b> untuk ${p.pending.orders} order sedang diverifikasi admin.`;
         cls = 'info';
+      } else if (qr) {
+        msg = '';
       } else if (p.latest?.status === 'rejected') {
         msg = `❌ Bukti bayar terakhir (${rupiah(p.latest.amount)}) <b>ditolak</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Silakan kirim ulang bukti yang benar.`;
         cls = 'error';
+      } else if (p.latest?.status === 'expired' && p.count) {
+        msg = '⌛ QR sebelumnya sudah kedaluwarsa. Buat QR baru untuk membayar.';
+        cls = 'error';
       } else if (p.latest?.status === 'approved' && !p.count) {
-        msg = `✅ Pembayaran terakhir ${rupiah(p.latest.amount)} sudah dikonfirmasi.`;
+        msg = `✅ Pembayaran terakhir ${rupiah(p.latest.amount)} sudah ${p.latest.gateway === 'duitku' ? 'diterima' : 'dikonfirmasi'}.`;
         cls = 'ok';
       }
       st.hidden = !msg;
       st.className = `pay-status ${cls}`;
       st.innerHTML = msg;
-      if (!p.count && p.pending?.proofs) q('[data-pay-formula]').textContent = 'Tidak ada tagihan baru.';
+      if (!p.count && !qr && p.pending?.proofs) q('[data-pay-formula]').textContent = 'Tidak ada tagihan baru.';
 
-      // Form upload hanya jika ada tagihan
-      q('[data-pay-form-wrap]').hidden = !p.count;
-      q('[data-proof-submit]').hidden = !p.count;
-      if (amount && !p.count && p.pending?.proofs) amount.textContent = '· diverifikasi';
+      // Form upload hanya jika ada tagihan (manual)
+      if (q('[data-pay-form-wrap]')) q('[data-pay-form-wrap]').hidden = !p.count;
+      if (q('[data-proof-submit]')) q('[data-proof-submit]').hidden = !p.count;
+      if (amount && !p.count && !qr && p.pending?.proofs) amount.textContent = '· diverifikasi';
+
+      renderQris(p);
     }
+
+    /* ---- QRIS (Duitku) ---- */
+    const qrisWrap = q('[data-qris-wrap]');
+    const qrisCreate = q('[data-qris-create]');
+    let qrisTimer = null;
+    let qrisPoll = null;
+    const qrExpired = (qr) => Boolean(qr?.expiresAt && new Date(qr.expiresAt).getTime() <= Date.now());
+
+    function stopQrisWatch() {
+      clearInterval(qrisTimer); qrisTimer = null;
+      clearInterval(qrisPoll); qrisPoll = null;
+    }
+    function tickQris() {
+      const qr = lastPay?.qris;
+      const el = q('[data-qris-timer]');
+      if (!qr || !el) return;
+      if (!qr.expiresAt) { el.textContent = ''; return; }
+      const left = Math.max(0, Math.floor((new Date(qr.expiresAt).getTime() - Date.now()) / 1000));
+      const expired = left <= 0;
+      el.textContent = expired ? 'QR sudah kedaluwarsa' : `Berlaku ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+      el.classList.toggle('is-expired', expired);
+      q('[data-qris-img]')?.classList.toggle('is-expired', expired);
+      q('[data-qris-box]').classList.toggle('is-expired', expired);
+      if (expired && qrisCreate) { qrisCreate.hidden = false; qrisCreate.textContent = 'Buat QR baru'; }
+    }
+
+    function renderQris(p) {
+      if (!qrisWrap) return;
+      const qr = p.qris;
+      const expired = qrExpired(qr);
+      q('[data-qris-start]').hidden = Boolean(qr) || !p.count;
+      q('[data-qris-box]').hidden = !qr;
+      qrisCreate.hidden = qr ? !expired : !p.count;
+      qrisCreate.textContent = qr ? 'Buat QR baru' : `Bayar ${rupiah(p.total)} dengan QRIS`;
+      if (qr) {
+        const img = q('[data-qris-img]');
+        const dl = q('[data-qris-download]');
+        const link = q('[data-qris-link]');
+        img.hidden = !qr.qrImage;
+        dl.hidden = !qr.qrImage;
+        if (qr.qrImage && img.getAttribute('src') !== qr.qrImage) { img.src = qr.qrImage; dl.href = qr.qrImage; }
+        // Halaman bayar Duitku (berguna di HP: QR tidak bisa di-scan dari layar yang sama)
+        const okUrl = /^https:\/\//.test(qr.paymentUrl || '');
+        link.hidden = !okUrl;
+        if (okUrl) link.href = qr.paymentUrl;
+        link.classList.toggle('btn-primary', !qr.qrImage);
+        link.classList.toggle('btn-ghost', Boolean(qr.qrImage));
+        q('[data-qris-amount]').textContent = rupiah(qr.amount);
+        q('[data-qris-meta]').textContent = `${qr.count} order${qr.reference ? ` · Ref ${qr.reference}` : ''}`;
+      }
+      // Pantau selama dialog terbuka & QR masih menunggu
+      if (qr && payDialog.open) {
+        if (!qrisTimer) qrisTimer = setInterval(tickQris, 1000);
+        if (!qrisPoll) qrisPoll = setInterval(() => { if (!document.hidden) loadPay(); }, 5000);
+        tickQris();
+      } else stopQrisWatch();
+    }
+
+    qrisCreate?.addEventListener('click', async () => {
+      qrisCreate.disabled = true;
+      const label = qrisCreate.textContent;
+      qrisCreate.textContent = 'Membuat QR…';
+      try {
+        const res = await api('POST', '/payments/qris', {});
+        toast(res.message);
+        await loadPay();
+        reload();
+      } catch (err) {
+        toast(err.message, 'error');
+        qrisCreate.textContent = label;
+        loadPay();
+      } finally {
+        qrisCreate.disabled = false;
+      }
+    });
+
+    q('[data-qris-cancel]')?.addEventListener('click', async (e) => {
+      const qr = lastPay?.qris;
+      if (!qr) return;
+      if (!(await confirmUI({ title: 'Batalkan QR?', message: 'Jangan batalkan jika Anda sudah membayar. Order di QR ini akan kembali Belum bayar.', details: [['Nominal', rupiah(qr.amount)], ['Order', `${qr.count} order`]], tone: 'danger', okText: 'Batalkan QR', cancelText: 'Kembali' }))) return;
+      e.target.disabled = true;
+      try {
+        const res = await api('POST', `/payments/${qr.id}/cancel`, {});
+        toast(res.message, res.status === 'cancelled' || res.status === 'approved' ? undefined : 'error');
+        await loadPay();
+        reload();
+      } catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
+    });
+
     const loadPay = () => api('GET', '/api/payment').then(renderPay).catch((err) => toast(err.message, 'error'));
     const refreshPay = debounce(loadPay, 300);
 
     payBtn?.addEventListener('click', async () => {
-      if (lastPay) renderPay(lastPay);
       payDialog?.showModal();
+      if (lastPay) renderPay(lastPay);
       await loadPay(); // hitung ulang dari server setiap kali dibuka
     });
+    payDialog?.addEventListener('close', stopQrisWatch);
     loadPay();
 
     /* ---- Upload bukti bayar ---- */

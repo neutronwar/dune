@@ -3,6 +3,7 @@
   <div>
     <h1>Pembayaran <span class="live" data-live>Live</span></h1>
     <p class="muted">Harga per order <strong data-pay-stat="price" data-money><%= formatRupiah(s.price) %></strong> · tagihan = order belum dibayar × harga</p>
+    <p class="muted small">Metode pembayaran: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · order otomatis Lunas setelah QR dibayar<% } %></p>
     <p class="muted small tg-status" data-tg-status>
       <% if (s.telegramEnabled) { %>🔔 Telegram aktif · <span data-pay-stat="telegramChats"><%= s.telegramChats %></span> chat menerima notifikasi (ketik <code>/set</code> di chat bot untuk menambah)<% } else { %>🔕 Notifikasi Telegram nonaktif (isi TELEGRAM_BOT_TOKEN di .env)<% } %>
     </p>
@@ -13,7 +14,7 @@
   <a class="stat stat-link stat-wait" href="#verifikasi" data-pay-tab-link="verify">
     <span class="stat-label">Menunggu verifikasi</span>
     <span class="stat-value stat-money" data-pay-stat="pendingTotal" data-money><%= formatRupiah(s.pendingTotal) %></span>
-    <span class="stat-sub"><span data-pay-stat="pendingProofs"><%= s.pendingProofs %></span> bukti · <span data-pay-stat="pendingOrders"><%= s.pendingOrders %></span> order</span>
+    <span class="stat-sub"><span data-pay-stat="pendingProofs"><%= s.pendingProofs %></span> bukti · <span data-pay-stat="pendingOrders"><%= s.pendingOrders %></span> order<% if (s.gateway === 'duitku') { %> · <span data-pay-stat="qrisAwaiting"><%= s.qrisAwaiting %></span> QR belum dibayar<% } %></span>
   </a>
   <div class="stat stat-due">
     <span class="stat-label">Belum dibayar</span>
@@ -40,16 +41,19 @@
 
 <section class="card table-card" data-pay-panel="verify">
   <div class="card-head">
-    <h2>Bukti bayar</h2>
-    <select data-verify-status aria-label="Filter status bukti bayar" class="select-sm">
-      <option value="pending" selected>Menunggu verifikasi</option>
-      <option value="approved">Disetujui</option>
+    <h2>Bukti bayar &amp; QRIS</h2>
+    <select data-verify-status aria-label="Filter status pembayaran" class="select-sm">
+      <option value="pending" selected>Menunggu verifikasi (manual)</option>
+      <option value="awaiting">QRIS belum dibayar</option>
+      <option value="approved">Disetujui / Lunas</option>
       <option value="rejected">Ditolak</option>
+      <option value="expired">QRIS kedaluwarsa</option>
+      <option value="cancelled">QRIS dibatalkan</option>
       <option value="">Semua</option>
     </select>
   </div>
   <table class="table" data-table="admin-pay-verify">
-    <thead><tr><th>Dikirim</th><th>User</th><th>Tagihan</th><th>Bukti</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>Dikirim</th><th>User</th><th>Tagihan</th><th>Bukti / QRIS</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
   </table>
 </section>
 

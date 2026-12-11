@@ -382,6 +382,28 @@ div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
 .proof-drop input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .proof-drop img { max-height: 220px; max-width: 100%; border-radius: 6px; }
 .pay-note { margin: .6rem 0 0; }
+
+/* -------- QRIS (Duitku) -------- */
+.qris-start, .qris-box { margin: 0 0 .9rem; padding: .9rem 1rem; border-radius: var(--radius); border: 1px solid #f7c6b8; background: linear-gradient(135deg, #fff1ec, #fff8f5); }
+.qris-start p { margin: .45rem 0 0; }
+.qris-brand { display: flex; align-items: center; gap: .5rem; color: #c63c1f; }
+.qris-chip { padding: .12rem .5rem; border-radius: 6px; background: #ee4d2d; color: #fff; font-size: .75rem; font-weight: 800; letter-spacing: .06em; }
+.qris-box { display: grid; justify-items: center; gap: .55rem; text-align: center; }
+.qris-box .qris-brand { justify-self: start; }
+.qris-img { width: min(280px, 100%); aspect-ratio: 1; padding: .5rem; border-radius: 10px; background: #fff; border: 1px solid var(--border); image-rendering: pixelated; transition: filter .2s, opacity .2s; }
+.qris-img.is-expired { filter: blur(3px) grayscale(1); opacity: .45; }
+.qris-amount { display: flex; align-items: baseline; gap: .5rem; }
+.qris-amount strong { font-size: 1.6rem; color: #c63c1f; font-variant-numeric: tabular-nums; }
+.qris-timer { font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; color: #8a6100; }
+.qris-timer.is-expired { color: var(--danger); }
+.qris-actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; }
+.qris-actions .btn { background: #fff; }
+.qris-wait { display: flex; align-items: center; gap: .45rem; margin: 0; }
+.qris-box.is-expired .qris-wait { display: none; }
+.dot-pulse { width: .55rem; height: .55rem; border-radius: 50%; background: #ee4d2d; animation: qrispulse 1.2s ease-in-out infinite; }
+@keyframes qrispulse { 50% { opacity: .25; transform: scale(.7); } }
+.gw-qris { background: #fff1ec; color: #c63c1f; text-transform: none; }
+.review-expired, .review-cancelled { background: #efefef; color: #666; text-transform: none; }
 .dialog-wide { width: min(720px, calc(100% - 2rem)); }
 .dialog .dialog-body { max-height: calc(100vh - 2rem); overflow: auto; }
 .proof-thumb { display: block; width: 56px; height: 56px; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #f4f2ec; cursor: zoom-in; }

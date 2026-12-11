@@ -1,26 +1,50 @@
 const mongoose = require('mongoose');
 
-// Bukti pembayaran yang diupload user untuk melunasi tagihannya (order belum dibayar).
-// pending -> menunggu verifikasi admin; approved -> order jadi Lunas; rejected -> order kembali Belum bayar.
-const PAYMENT_REVIEW = ['pending', 'approved', 'rejected'];
+// Pembayaran user untuk melunasi tagihannya (order belum dibayar). Dua jenis:
+// - manual: user upload bukti transfer; admin menyetujui/menolak.
+// - duitku: user membayar QRIS lewat Duitku; status diperbarui otomatis dari callback / cek status Duitku.
+// pending  -> manual: menunggu verifikasi admin; duitku: menunggu user membayar QR
+// approved -> order jadi Lunas
+// rejected -> (manual) ditolak admin, order kembali Belum bayar
+// expired  -> (duitku) QR kedaluwarsa / gagal, order kembali Belum bayar
+// cancelled-> (duitku) dibatalkan user, order kembali Belum bayar
+const PAYMENT_REVIEW = ['pending', 'approved', 'rejected', 'expired', 'cancelled'];
+const GATEWAYS = ['manual', 'duitku'];
+
+function needsProof() {
+  return this.gateway !== 'duitku';
+}
 
 const paymentSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     orders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Order' }],
-    codes: [{ type: String }], // code order saat bukti dikirim (untuk riwayat)
+    codes: [{ type: String }], // code order saat pembayaran dibuat (untuk riwayat)
     count: { type: Number, required: true, min: 0 },
-    price: { type: Number, required: true, min: 0 }, // harga per order saat bukti dikirim
+    price: { type: Number, required: true, min: 0 }, // harga per order saat pembayaran dibuat
     amount: { type: Number, required: true, min: 0 },
     method: { type: String, default: 'GoPay', maxlength: 50 },
+    gateway: { type: String, enum: GATEWAYS, default: 'manual', index: true },
+    // Bukti bayar (hanya pembayaran manual)
     proof: {
-      storedName: { type: String, required: true, match: /^[a-f0-9-]{36}$/ },
+      storedName: { type: String, required: needsProof, match: /^[a-f0-9-]{36}$/ },
       originalName: { type: String, maxlength: 255 },
-      mimetype: { type: String, required: true },
-      size: { type: Number, required: true },
+      mimetype: { type: String, required: needsProof },
+      size: { type: Number, required: needsProof },
+    },
+    // Transaksi Duitku (merchantOrderId = _id pembayaran ini)
+    duitku: {
+      reference: { type: String, maxlength: 100 },
+      paymentMethod: { type: String, maxlength: 10 },
+      qrString: { type: String, maxlength: 2000 },
+      paymentUrl: { type: String, maxlength: 2048 },
+      expiresAt: { type: Date },
+      statusCode: { type: String, maxlength: 10 }, // status terakhir dari Duitku (00 sukses, 01 proses, 02 gagal)
+      checkedAt: { type: Date, default: null }, // terakhir cek status ke Duitku
+      paidAt: { type: Date },
     },
     status: { type: String, enum: PAYMENT_REVIEW, default: 'pending', index: true },
-    note: { type: String, maxlength: 300, default: '' }, // alasan penolakan
+    note: { type: String, maxlength: 300, default: '' }, // alasan penolakan / catatan
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     reviewedAt: { type: Date, default: null },
   },
@@ -31,4 +55,7 @@ paymentSchema.index({ createdAt: -1 });
 
 const Payment = mongoose.model('Payment', paymentSchema);
 Payment.STATUSES = PAYMENT_REVIEW;
+Payment.GATEWAYS = GATEWAYS;
+// Bukti manual (data lama tanpa field gateway dianggap manual)
+Payment.MANUAL = { gateway: { $ne: 'duitku' } };
 module.exports = Payment;
