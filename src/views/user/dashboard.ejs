@@ -27,10 +27,60 @@
   </form>
 </dialog>
 
+<dialog id="pay-dialog" class="dialog">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2>Pembayaran</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div class="pay-summary" data-pay-summary>
+      <div class="pay-line"><span>Order belum dibayar</span><strong data-pay-count>–</strong></div>
+      <div class="pay-line"><span>Harga per order</span><strong data-pay-price><%= formatRupiah(price) %></strong></div>
+      <div class="pay-total"><span>Total tagihan</span><strong data-pay-total>–</strong></div>
+      <p class="pay-formula muted small" data-pay-formula></p>
+    </div>
+    <ul class="pay-codes" data-pay-codes hidden></ul>
+
+    <div class="pay-status" data-pay-status hidden></div>
+
+    <div data-pay-form-wrap>
+      <div class="pay-account">
+        <span class="pay-account-label">Pembayaran hanya ke</span>
+        <div class="pay-account-row">
+          <span class="pay-method" data-pay-method><%= pay.method %></span>
+          <strong class="pay-number" data-pay-number><%= pay.account || '-' %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Salin</button>
+        </div>
+        <span class="pay-account-name">a.n. <b data-pay-name><%= pay.name || '-' %></b></span>
+      </div>
+
+      <form method="post" action="/payments" enctype="multipart/form-data" class="proof-form" id="proof-form" data-proof-form>
+        <label class="proof-drop" data-proof-drop>
+          <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required data-proof-input>
+          <img alt="Pratinjau bukti bayar" data-proof-preview hidden>
+          <span class="proof-drop-text" data-proof-text><strong>📎 Upload bukti bayar</strong><br><span class="muted small">Screenshot/foto transfer · JPG, PNG, atau WEBP · maks. <%= pay.proofMaxMb %> MB</span></span>
+        </label>
+        <p class="muted small pay-note">Transfer sesuai total tagihan, lalu kirim buktinya. Admin akan memverifikasi dan status order berubah menjadi <b>Lunas</b>.</p>
+      </form>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Tutup</button>
+      <button type="submit" class="btn btn-primary" form="proof-form" data-proof-submit>Kirim bukti bayar</button>
+    </div>
+  </div>
+</dialog>
+
 <section class="card table-card">
-  <div class="card-head"><h2>Riwayat order</h2><span class="live" data-live>Live</span></div>
+  <div class="card-head">
+    <h2>Riwayat order</h2>
+    <div class="card-head-actions">
+      <span class="live" data-live>Live</span>
+      <button type="button" class="btn btn-sm btn-pay" data-pay-open>💳 Pay <span class="pay-amount" data-pay-amount></span></button>
+    </div>
+  </div>
   <table class="table" data-table="user-orders">
-    <thead><tr><th class="no-col">No</th><th>Code</th><th>Tanggal</th><th>Status</th><th>Progres</th></tr></thead>
+    <thead><tr><th class="no-col">No</th><th>Code</th><th>Tanggal</th><th>Status</th><th>Pembayaran</th><th>Progres</th><th class="actions-col">Aksi</th></tr></thead>
   </table>
 </section>
 <%- include('../partials/user-end') %>

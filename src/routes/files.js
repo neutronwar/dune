@@ -17,7 +17,7 @@ const User = require('../models/User');
 const { escapeRegex, notFound } = require('../utils/helpers');
 const { publish } = require('../realtime');
 
-const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || path.join(__dirname, '..', '..', 'uploads'));
+const { UPLOAD_DIR } = require('../config/storage');
 const TMP_DIR = path.join(UPLOAD_DIR, '.tmp');
 const MB = 1024 * 1024;
 const MAX_MB = Math.max(1, parseInt(process.env.MAX_UPLOAD_MB, 10) || 2048); // batas ukuran per file

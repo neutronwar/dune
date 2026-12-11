@@ -37,4 +37,6 @@ function codeFromSearch(q) {
   return code.trim().slice(0, 200) || null;
 }
 
-module.exports = { STATUS_LABEL, initials, escapeRegex, safeRedirect, notFound, codeFromSearch };
+const formatRupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
+
+module.exports = { STATUS_LABEL, initials, escapeRegex, safeRedirect, notFound, codeFromSearch, formatRupiah };

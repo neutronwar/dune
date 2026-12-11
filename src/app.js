@@ -6,10 +6,11 @@ const session = require('express-session');
 const { MongoStore } = require('connect-mongo');
 const methodOverride = require('method-override');
 
-const { connectDB, MONGODB_URI } = require('./config/db');
-const { migrateEmailToUsername } = require('./config/migrate');
+const { connectDB, MONGODB_URI, MONGODB_DB } = require('./config/db');
+const { runMigrations } = require('./config/migrate');
 const { loadUser, requireAuth } = require('./middleware/auth');
 const { sseHandler } = require('./realtime');
+const telegram = require('./telegram');
 const helpers = require('./utils/helpers');
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -50,21 +51,24 @@ app.use(
   })
 );
 
-app.use(
+// Session disimpan di MongoDB memakai koneksi mongoose yang sama (dibuat setelah DB terhubung, lihat bawah).
+// Dengan begitu tidak ada koneksi kedua yang bisa gagal tanpa tertangani.
+let sessionMiddleware = null;
+const createSession = (client) =>
   session({
     name: 'duneevent.sid',
     secret: process.env.SESSION_SECRET || 'dev-only-secret-ganti-di-env',
     resave: false,
     saveUninitialized: false,
-    store: MongoStore.create({ mongoUrl: MONGODB_URI, ttl: 60 * 60 * 24 * 7 }),
+    store: MongoStore.create({ client, dbName: MONGODB_DB, ttl: 60 * 60 * 24 * 7 }),
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
       secure: isProd,
       maxAge: 1000 * 60 * 60 * 24 * 7,
     },
-  })
-);
+  });
+app.use((req, res, next) => sessionMiddleware(req, res, next));
 
 // Flash message sederhana berbasis session + helper untuk view
 app.use((req, res, next) => {
@@ -109,12 +113,35 @@ app.use((err, req, res, next) => {
   res.status(status).render('error', { title: isNotFound ? 'Tidak ditemukan' : 'Error', status, message });
 });
 
+// Tampilkan URI tanpa password di log
+const safeUri = (uri) => uri.replace(/\/\/([^:@/]+):[^@/]*@/, '//$1:****@');
+
+function explainDbError(err) {
+  const lines = [`Gagal terhubung ke MongoDB (${safeUri(MONGODB_URI)}, database "${MONGODB_DB}"): ${err.message}`];
+  if (err.code === 18 || /auth/i.test(err.message)) {
+    lines.push(
+      'Penyebab umum "Authentication failed":',
+      '  1. Username/password di MONGODB_URI salah.',
+      '  2. URI memuat nama database (mis. .../duneevent) padahal user dibuat di "admin" (mis. root):',
+      '     hapus nama database dari URI dan isi MONGODB_DB, atau tambahkan ?authSource=admin.',
+      '  3. Password mengandung karakter khusus (@ : / ? # % [ ]): tulis dalam bentuk URL-encoded,',
+      '     mis. "p@ss#1" -> "p%40ss%231".',
+      '  Contoh: MONGODB_URI=mongodb://root:PASSWORD@127.0.0.1:27017  dan  MONGODB_DB=duneevent'
+    );
+  } else if (/ECONNREFUSED|ENOTFOUND|Server selection timed out/i.test(err.message)) {
+    lines.push('MongoDB tidak bisa dijangkau: pastikan service MongoDB berjalan dan host/port di MONGODB_URI benar.');
+  }
+  return lines.join('\n');
+}
+
 connectDB()
-  .then(migrateEmailToUsername)
-  .then(() => {
+  .then(async (conn) => {
+    sessionMiddleware = createSession(conn.getClient());
+    await runMigrations();
     app.listen(PORT, () => console.log(`DuneEvent berjalan di http://localhost:${PORT}`));
+    telegram.start(); // bot notifikasi pembayaran (nonaktif jika TELEGRAM_BOT_TOKEN kosong)
   })
   .catch((err) => {
-    console.error('Gagal terhubung ke MongoDB:', err.message);
+    console.error(explainDbError(err));
     process.exit(1);
   });

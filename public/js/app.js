@@ -1,7 +1,149 @@
+// Modal konfirmasi bergaya aplikasi (pengganti window.confirm / window.prompt)
+//   await uiConfirm({ title, message, okText, tone: 'primary'|'danger'|'success', details: [[label, nilai]] })  -> true/false
+//   await uiConfirm({ ..., input: { label, placeholder, maxlength } })  -> string (boleh kosong) atau null jika batal
+//   await uiConfirm({ ..., fields: [{ name, label, type: 'number'|'textarea'|'text', min, max, value, hint }] }) -> objek atau null
+window.uiConfirm = (() => {
+  let dlg;
+  let settle = null;
+  const ICON = { danger: '!', success: '✓', primary: '?' };
+
+  function build() {
+    dlg = document.createElement('dialog');
+    dlg.className = 'dialog ui-dialog';
+    dlg.innerHTML = `
+      <form method="dialog" class="ui-dialog-body">
+        <div class="ui-dialog-head">
+          <span class="ui-dialog-icon" aria-hidden="true"></span>
+          <h2 class="ui-dialog-title"></h2>
+        </div>
+        <p class="ui-dialog-message"></p>
+        <dl class="ui-dialog-details" hidden></dl>
+        <div class="ui-dialog-fields" hidden></div>
+        <label class="ui-dialog-field" hidden><span class="ui-dialog-label"></span>
+          <textarea rows="3" class="ui-dialog-input"></textarea>
+          <small class="muted ui-dialog-count"></small>
+        </label>
+        <div class="form-actions">
+          <button type="button" class="btn btn-ghost" data-ui-cancel></button>
+          <button type="submit" class="btn" data-ui-ok></button>
+        </div>
+      </form>`;
+    document.body.appendChild(dlg);
+    const input = dlg.querySelector('.ui-dialog-input');
+    const count = dlg.querySelector('.ui-dialog-count');
+    input.addEventListener('input', () => { count.textContent = input.maxLength > 0 ? `${input.value.length}/${input.maxLength}` : ''; });
+    // Enter = kirim, Shift+Enter = baris baru
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); dlg.querySelector('form').requestSubmit(); } });
+    dlg.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const box = dlg.querySelector('.ui-dialog-fields');
+      if (!box.hidden) {
+        const values = {};
+        box.querySelectorAll('[name]').forEach((el) => { values[el.name] = el.type === 'number' ? Number(el.value) : el.value.trim(); });
+        return finish(values);
+      }
+      finish(dlg.querySelector('.ui-dialog-field').hidden ? true : input.value.trim());
+    });
+    dlg.querySelector('[data-ui-cancel]').addEventListener('click', () => finish(null));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); }); // tombol Esc
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) finish(null); }); // klik di luar
+  }
+
+  function finish(value) {
+    if (!settle) return;
+    const done = settle;
+    settle = null;
+    dlg.close();
+    done(value);
+  }
+
+  return function uiConfirm(opts = {}) {
+    if (!dlg) build();
+    if (settle) finish(null); // tutup modal sebelumnya jika masih terbuka
+    const tone = opts.tone || 'primary';
+    const field = dlg.querySelector('.ui-dialog-field');
+    const input = dlg.querySelector('.ui-dialog-input');
+    const details = dlg.querySelector('.ui-dialog-details');
+
+    dlg.dataset.tone = tone;
+    dlg.querySelector('.ui-dialog-icon').textContent = opts.icon || ICON[tone] || '?';
+    dlg.querySelector('.ui-dialog-title').textContent = opts.title || 'Konfirmasi';
+    const msg = dlg.querySelector('.ui-dialog-message');
+    msg.textContent = opts.message || '';
+    msg.hidden = !opts.message;
+
+    details.hidden = !opts.details?.length;
+    details.replaceChildren(...(opts.details || []).flatMap(([k, v]) => {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      return [dt, dd];
+    }));
+
+    field.hidden = !opts.input;
+    input.value = '';
+
+    // Beberapa isian (dibuat dengan DOM, bukan innerHTML, agar teks aman)
+    const box = dlg.querySelector('.ui-dialog-fields');
+    box.hidden = !opts.fields?.length;
+    box.replaceChildren(...(opts.fields || []).map((f) => {
+      const label = document.createElement('label');
+      label.className = 'ui-dialog-field';
+      const span = document.createElement('span');
+      span.className = 'ui-dialog-label';
+      span.textContent = f.label || '';
+      const el = document.createElement(f.type === 'textarea' ? 'textarea' : 'input');
+      el.name = f.name;
+      el.className = f.type === 'textarea' ? 'ui-dialog-input' : '';
+      if (f.type !== 'textarea') el.type = f.type || 'text';
+      if (f.type === 'textarea') el.rows = 2;
+      ['min', 'max', 'step', 'placeholder', 'maxLength'].forEach((k) => { if (f[k] !== undefined) el[k] = f[k]; });
+      if (f.maxlength) el.maxLength = f.maxlength;
+      if (f.required) el.required = true;
+      if (f.inputmode) el.inputMode = f.inputmode;
+      el.value = f.value ?? '';
+      label.append(span, el);
+      if (f.hint) {
+        const hint = document.createElement('small');
+        hint.className = 'muted ui-dialog-hint';
+        hint.textContent = f.hint;
+        label.append(hint);
+      }
+      return label;
+    }));
+    if (opts.input) {
+      dlg.querySelector('.ui-dialog-label').textContent = opts.input.label || '';
+      input.placeholder = opts.input.placeholder || '';
+      input.maxLength = opts.input.maxlength || 300;
+      input.value = opts.input.value || '';
+      input.dispatchEvent(new Event('input'));
+    }
+
+    const ok = dlg.querySelector('[data-ui-ok]');
+    ok.textContent = opts.okText || 'Ya';
+    ok.className = `btn ${tone === 'danger' ? 'btn-danger-solid' : tone === 'success' ? 'btn-success' : 'btn-primary'}`;
+    dlg.querySelector('[data-ui-cancel]').textContent = opts.cancelText || 'Batal';
+
+    return new Promise((resolve) => {
+      settle = (v) => resolve(opts.input || opts.fields?.length ? v : v === true);
+      dlg.showModal();
+      const first = box.querySelector('[name]');
+      (first || (opts.input ? input : ok)).focus();
+      if (first?.select) first.select();
+    });
+  };
+})();
+
 // Konfirmasi sebelum submit untuk form dengan atribut data-confirm
-document.addEventListener('submit', (e) => {
-  const msg = e.target.dataset.confirm;
-  if (msg && !window.confirm(msg)) e.preventDefault();
+document.addEventListener('submit', async (e) => {
+  const form = e.target;
+  const msg = form.dataset.confirm;
+  if (!msg || form.dataset.confirmed === '1') return;
+  e.preventDefault();
+  const ok = await window.uiConfirm({ title: form.dataset.confirmTitle || 'Konfirmasi', message: msg, tone: form.dataset.confirmTone || 'danger', okText: form.dataset.confirmOk || 'Ya, lanjutkan' });
+  if (!ok) return;
+  form.dataset.confirmed = '1';
+  form.requestSubmit(e.submitter || undefined);
+  delete form.dataset.confirmed;
 });
 
 // Sembunyikan notifikasi sukses otomatis

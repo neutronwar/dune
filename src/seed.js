@@ -6,11 +6,11 @@ const mongoose = require('mongoose');
 const { connectDB } = require('./config/db');
 const User = require('./models/User');
 const Order = require('./models/Order');
-const { migrateEmailToUsername } = require('./config/migrate');
+const { runMigrations } = require('./config/migrate');
 
 async function run() {
   await connectDB();
-  await migrateEmailToUsername(); // juga memastikan index username unik
+  await runMigrations(); // juga memastikan index username unik & status pembayaran order lama
   await Order.init();
 
   const adminUsername = User.sanitizeUsername(process.env.ADMIN_USERNAME || 'admin');

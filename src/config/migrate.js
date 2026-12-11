@@ -26,4 +26,20 @@ async function migrateEmailToUsername() {
   return pending.length;
 }
 
-module.exports = { migrateEmailToUsername };
+// Order lama (sebelum ada fitur pembayaran) -> status pembayaran "unpaid"
+async function migrateOrderPayment() {
+  const Order = require('../models/Order');
+  const { modifiedCount } = await Order.collection.updateMany(
+    { paymentStatus: { $exists: false } },
+    { $set: { paymentStatus: 'unpaid', paidAt: null } }
+  );
+  if (modifiedCount) console.log(`  migrasi order: ${modifiedCount} order diberi status pembayaran "unpaid"`);
+  return modifiedCount;
+}
+
+async function runMigrations() {
+  await migrateEmailToUsername();
+  await migrateOrderPayment();
+}
+
+module.exports = { migrateEmailToUsername, migrateOrderPayment, runMigrations };

@@ -67,7 +67,7 @@ h3 { font-size: 1rem; margin: 0 0 .35rem; }
   border-radius: var(--radius); padding: 1.25rem; box-shadow: var(--shadow);
   margin-bottom: 1.25rem;
 }
-.card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .5rem; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: .5rem; }
 .table-card { padding: 0; overflow-x: auto; }
 .table-card .card-head { padding: 1.25rem 1.25rem 0; }
 .empty { color: var(--muted); padding: 1.5rem; text-align: center; margin: 0; }
@@ -285,6 +285,117 @@ div.dt-container .dt-paging .dt-paging-button.current:hover {
 }
 div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
 
+.report-chip { display: inline-block; max-width: 100%; padding: .1rem .5rem; border-radius: 6px; background: #fff1e6; color: #a34a00; font-size: .76rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.btn-report { color: #a34a00; border-color: #f3cfae; background: #fff7f0; }
+.btn-report:hover { background: #ffe9d6; }
+.btn-report.is-off { opacity: .45; cursor: help; }
+.btn-report.is-off:hover { background: #fff7f0; }
+
+/* ============================ Modal konfirmasi ============================ */
+.btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger-solid:hover { background: #8f1c13; border-color: #8f1c13; }
+.btn-success { background: var(--ok); border-color: var(--ok); color: #fff; }
+.btn-success:hover { filter: brightness(.92); }
+.ui-dialog { width: min(440px, calc(100% - 2rem)); }
+.ui-dialog [hidden] { display: none !important; }
+.ui-dialog::backdrop { background: rgba(20, 16, 10, .5); backdrop-filter: blur(2px); }
+.ui-dialog[open] { animation: ui-pop .16s ease-out; }
+@keyframes ui-pop { from { transform: translateY(8px) scale(.97); opacity: 0; } }
+.ui-dialog-body { padding: 1.5rem; }
+.ui-dialog-head { display: flex; align-items: center; gap: .8rem; }
+.ui-dialog-title { margin: 0; font-size: 1.15rem; }
+.ui-dialog-icon {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 800; font-size: 1.15rem; background: var(--primary-soft); color: var(--primary);
+}
+.ui-dialog[data-tone="danger"] .ui-dialog-icon { background: var(--danger-soft); color: var(--danger); }
+.ui-dialog[data-tone="success"] .ui-dialog-icon { background: var(--ok-soft); color: var(--ok); }
+.ui-dialog-message { margin: .85rem 0 0; color: var(--muted); line-height: 1.5; }
+.ui-dialog-details {
+  display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; margin: 1rem 0 0; padding: .8rem 1rem;
+  border: 1px solid var(--border); border-radius: 8px; background: #fbfaf7; font-size: .92rem;
+}
+.ui-dialog-details dt { color: var(--muted); }
+.ui-dialog-details dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ui-dialog-field { display: flex; flex-direction: column; gap: .4rem; margin-top: 1rem; font-weight: 500; font-size: .9rem; }
+.ui-dialog-input { resize: vertical; min-height: 76px; font: inherit; }
+.ui-dialog-fields { display: grid; gap: .1rem; }
+.ui-dialog-fields .ui-dialog-field input { font: inherit; }
+.ui-dialog-hint { font-size: .78rem; font-weight: 400; margin-top: -.1rem; }
+.ui-dialog-count { align-self: flex-end; font-size: .75rem; margin-top: -.15rem; }
+.ui-dialog .form-actions { margin-top: 1.25rem; }
+
+/* ============================== Pembayaran ============================== */
+.stat-money { font-size: 1.6rem; padding: .2rem 0; }
+.stat-due { border-left: 4px solid var(--danger); }
+.stat-due .stat-value { color: var(--danger); }
+.stat-paid { border-left: 4px solid var(--ok); }
+.stat-paid .stat-value { color: var(--ok); }
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.money.due { color: var(--danger); }
+.money.paid { color: var(--ok); }
+.card-head .check { display: inline-flex; align-items: center; gap: .45rem; font-size: .85rem; font-weight: 500; color: var(--muted); cursor: pointer; }
+.card-head .check input { width: auto; margin: 0; }
+.pay-unpaid, .pay-paid { text-transform: none; }
+.pay-unpaid { background: var(--danger-soft); color: var(--danger); }
+.pay-paid { background: var(--ok-soft); color: var(--ok); }
+.status-select.pay-unpaid { background-color: var(--danger-soft); color: var(--danger); }
+.status-select.pay-paid { background-color: var(--ok-soft); color: var(--ok); }
+.card-head-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; justify-content: flex-end; }
+.btn-pay { font-weight: 600; }
+.btn-pay.has-bill { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-pay.has-bill:hover { background: var(--primary-hover); }
+.pay-amount { font-variant-numeric: tabular-nums; }
+.dialog > .dialog-body { padding: 1.5rem; }
+.pay-summary { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: #fbfaf7; }
+.pay-line, .pay-total { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; }
+.pay-total { margin-top: .4rem; padding-top: .7rem; border-top: 1px dashed var(--border); font-size: 1.05rem; }
+.pay-total strong { font-size: 1.5rem; color: var(--primary); font-variant-numeric: tabular-nums; }
+.pay-formula { margin: .35rem 0 0; text-align: right; }
+.pay-codes { list-style: none; margin: 0 0 .75rem; padding: 0; max-height: 200px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.pay-codes li { display: flex; justify-content: space-between; gap: .75rem; padding: .45rem .7rem; font-size: .88rem; border-bottom: 1px solid var(--border); }
+.pay-codes li:last-child { border-bottom: 0; }
+
+/* -------- Bukti bayar & verifikasi -------- */
+.pay-pending, .review-pending { background: #fff4d6; color: #8a6100; text-transform: none; }
+.status-select.pay-pending { background-color: #fff4d6; color: #8a6100; }
+.review-approved { background: var(--ok-soft); color: var(--ok); text-transform: none; }
+.review-rejected { background: var(--danger-soft); color: var(--danger); text-transform: none; }
+.pay-account { margin: 0 0 .9rem; padding: .85rem 1rem; border-radius: var(--radius); background: linear-gradient(135deg, #e7f8ee, #f3fbf6); border: 1px solid #bfe8cf; }
+.pay-account-label { display: block; font-size: .75rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #18794e; }
+.pay-account-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: .3rem 0 .1rem; }
+.pay-method { padding: .15rem .55rem; border-radius: 999px; background: #00aa13; color: #fff; font-size: .78rem; font-weight: 700; }
+.pay-number { font-size: 1.35rem; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+.pay-account-row .btn { margin-left: auto; background: #fff; }
+.pay-account-name { font-size: .9rem; }
+.pay-status { margin: 0 0 .9rem; padding: .7rem .9rem; border-radius: 8px; font-size: .9rem; background: var(--info-soft); color: var(--info); }
+.pay-status.error { background: var(--danger-soft); color: var(--danger); }
+.pay-status.ok { background: var(--ok-soft); color: var(--ok); }
+.proof-form { margin: 0; }
+.proof-drop {
+  position: relative; display: flex; align-items: center; justify-content: center; min-height: 92px; padding: .9rem;
+  border: 2px dashed var(--border); border-radius: var(--radius); background: #fbfaf7; cursor: pointer; text-align: center;
+  font-weight: 400; transition: border-color .15s, background .15s;
+}
+.proof-drop:hover, .proof-drop.drag { border-color: var(--primary); background: var(--primary-soft); }
+.proof-drop.has-file { border-style: solid; border-color: var(--ok); background: #fff; }
+.proof-drop input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.proof-drop img { max-height: 220px; max-width: 100%; border-radius: 6px; }
+.pay-note { margin: .6rem 0 0; }
+.dialog-wide { width: min(720px, calc(100% - 2rem)); }
+.dialog .dialog-body { max-height: calc(100vh - 2rem); overflow: auto; }
+.proof-thumb { display: block; width: 56px; height: 56px; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #f4f2ec; cursor: zoom-in; }
+.proof-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.proof-info { display: grid; gap: .3rem; margin: .75rem 0; font-size: .92rem; }
+.proof-full { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto .5rem; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; }
+.tab-count { display: inline-block; min-width: 1.3rem; margin-left: .3rem; padding: 0 .4rem; border-radius: 999px; background: var(--danger); color: #fff; font-size: .72rem; font-weight: 700; text-align: center; line-height: 1.3rem; }
+.tab-count[hidden] { display: none; }
+.stat-wait { border-left: 4px solid #e0a800; }
+.stat-wait .stat-value { color: #8a6100; }
+select.select-sm { width: auto; padding: .35rem .6rem; font-size: .85rem; }
+.tg-status { margin: .2rem 0 0; }
+.tg-status code { background: #efece4; padding: 0 .3rem; border-radius: 4px; }
+
 /* ================================ Files ================================= */
 .file-cell { display: flex; gap: .65rem; align-items: center; min-width: 0; }
 .file-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; background: var(--primary-soft); font-size: 1.1rem; }
@@ -365,7 +476,7 @@ div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
   .hero .btn-lg { width: 100%; }
   .form-actions { flex-direction: column-reverse; }
   .form-actions .btn { width: 100%; }
-  .dialog > form { padding: 1.25rem; }
+  .dialog > form, .dialog > .dialog-body, .ui-dialog-body { padding: 1.25rem; }
   .auth-card { padding: 1.5rem; }
 
   /* Tabel -> kartu per baris */

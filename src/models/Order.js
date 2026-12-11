@@ -2,6 +2,10 @@ const mongoose = require('mongoose');
 
 const ORDER_STATUSES = ['pending', 'processing', 'completed', 'cancelled'];
 const DEFAULT_TARGET = 10; // jumlah klik "Go to link" sampai order otomatis selesai
+// unpaid = belum bayar, pending = bukti bayar dikirim & menunggu verifikasi admin, paid = lunas
+const PAYMENT_STATUSES = ['unpaid', 'pending', 'paid'];
+// Harga per order (Rupiah). Tagihan user = jumlah order belum dibayar x harga ini.
+const ORDER_PRICE = Math.max(0, parseInt(process.env.ORDER_PRICE, 10) || 10000);
 
 // Ambil parameter ?code=... dari link, mis. https://lordsmobile.igg.com/event/x/?code=19774_2347fi -> "19774_2347fi"
 function extractCode(link) {
@@ -21,6 +25,16 @@ const orderSchema = new mongoose.Schema(
     status: { type: String, enum: ORDER_STATUSES, default: 'pending', index: true },
     clicks: { type: Number, default: 0, min: 0 },
     target: { type: Number, default: DEFAULT_TARGET, min: 1 },
+    paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'unpaid', index: true },
+    paidAt: { type: Date, default: null, index: true },
+    paidAmount: { type: Number, default: null, min: 0 }, // nominal saat ditandai lunas (tetap walau harga berubah)
+    payment: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null, index: true }, // bukti bayar terkait
+    // Laporan "kurang" terakhir dari user: order Selesai dibuka lagi (Diproses) untuk diproses ulang
+    report: {
+      type: new mongoose.Schema({ short: Number, note: String, at: Date }, { _id: false }),
+      default: null,
+    },
+    reportCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );
@@ -57,6 +71,10 @@ orderSchema.statics.registerClick = async function registerClick(id) {
 const Order = mongoose.model('Order', orderSchema);
 Order.STATUSES = ORDER_STATUSES;
 Order.DEFAULT_TARGET = DEFAULT_TARGET;
+Order.PAYMENT_STATUSES = PAYMENT_STATUSES;
+Order.PRICE = ORDER_PRICE;
+// Order yang ditagihkan: belum dibayar dan tidak dibatalkan
+Order.billableFilter = (userId) => ({ user: userId, paymentStatus: 'unpaid', status: { $ne: 'cancelled' } });
 Order.extractCode = extractCode;
 
 module.exports = Order;

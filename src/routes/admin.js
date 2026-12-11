@@ -1,6 +1,8 @@
 const express = require('express');
 const User = require('../models/User');
 const Order = require('../models/Order');
+const Payment = require('../models/Payment');
+const { removeProof } = require('../utils/proofs');
 const { requireAdmin } = require('../middleware/auth');
 const { escapeRegex, notFound, safeRedirect, codeFromSearch } = require('../utils/helpers');
 const { publishOrder, publishUser, orderPayload } = require('../realtime');
@@ -11,6 +13,8 @@ router.use(requireAdmin);
 
 // Menu Files: upload & download (lihat routes/files.js)
 router.use('/files', require('./files'));
+// Menu Pembayaran (lihat routes/payments.js)
+router.use('/payments', require('./payments'));
 
 /* ------------------------------- Helpers ------------------------------- */
 
@@ -198,7 +202,9 @@ router.delete('/users/:id', async (req, res) => {
   if (user._id.equals(req.user._id)) {
     return reply(req, res, { ok: false, message: 'Anda tidak dapat menghapus akun Anda sendiri.', redirect: '/admin/users' });
   }
-  await Promise.all([user.deleteOne(), Order.deleteMany({ user: user._id })]);
+  const payments = await Payment.find({ user: user._id }).select('proof.storedName');
+  await Promise.all([user.deleteOne(), Order.deleteMany({ user: user._id }), Payment.deleteMany({ user: user._id })]);
+  await Promise.all(payments.map((p) => removeProof(p.proof?.storedName)));
   publishUser('deleted', user._id);
   publishOrder('bulk', null);
   reply(req, res, { message: `User ${user.name} beserta order-nya berhasil dihapus.`, redirect: '/admin/users' });
@@ -212,7 +218,7 @@ router.get('/orders', (req, res) => {
 });
 
 router.get('/api/orders', async (req, res) => {
-  const p = dtParams(req.query, { createdAt: 'createdAt', link: 'link', status: 'status', clicks: 'clicks' }, { createdAt: -1 });
+  const p = dtParams(req.query, { createdAt: 'createdAt', link: 'link', status: 'status', clicks: 'clicks', paymentStatus: 'paymentStatus' }, { createdAt: -1 });
   const base = Order.STATUSES.includes(req.query.status) ? { status: req.query.status } : {};
   const filter = { ...base };
   // Jika yang dicari berupa link berisi code=, cari berdasarkan code-nya saja
@@ -251,6 +257,25 @@ router.patch('/orders/:id/status', async (req, res) => {
   if (!order) throw notFound();
   publishOrder('updated', order);
   reply(req, res, { message: 'Status order diperbarui.', redirect: back, data: { order: orderPayload(order) } });
+});
+
+router.patch('/orders/:id/payment', async (req, res) => {
+  const back = safeRedirect(req.body.redirect, '/admin/orders');
+  const paymentStatus = req.body.paymentStatus;
+  if (!Order.PAYMENT_STATUSES.includes(paymentStatus)) {
+    return reply(req, res, { ok: false, status: 422, message: 'Status pembayaran tidak valid.', redirect: back });
+  }
+  const order = await Order.findByIdAndUpdate(
+    req.params.id,
+    paymentStatus === 'paid'
+      ? { paymentStatus, paidAt: new Date(), paidAmount: Order.PRICE }
+      : { paymentStatus, paidAt: null, paidAmount: null, ...(paymentStatus === 'unpaid' ? { payment: null } : {}) },
+    { returnDocument: 'after' }
+  );
+  if (!order) throw notFound();
+  publishOrder('updated', order);
+  const message = { paid: 'Order ditandai Lunas.', pending: 'Order ditandai Menunggu verifikasi.', unpaid: 'Order ditandai Belum bayar.' }[paymentStatus];
+  reply(req, res, { message, redirect: back, data: { order: orderPayload(order) } });
 });
 
 router.delete('/orders/:id', async (req, res) => {

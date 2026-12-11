@@ -5,6 +5,8 @@
   /* ------------------------------ Utilitas ------------------------------ */
 
   const STATUS_LABEL = { pending: 'Menunggu', processing: 'Diproses', completed: 'Selesai', cancelled: 'Dibatalkan' };
+  const PAYMENT_LABEL = { unpaid: 'Belum bayar', pending: 'Menunggu verifikasi', paid: 'Lunas' };
+  const rupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
 
   const LANG = {
     emptyTable: 'Belum ada data',
@@ -39,6 +41,8 @@
     return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
   };
   const toast = (msg, type) => window.showToast && window.showToast(msg, type);
+  // Modal konfirmasi dari app.js (cadangan: confirm bawaan browser)
+  const confirmUI = (o) => (window.uiConfirm ? window.uiConfirm(o) : Promise.resolve(o.input ? window.prompt(o.message, '') : window.confirm(o.message)));
 
   // fetch JSON; lempar Error berisi pesan dari server
   async function api(method, url, body) {
@@ -74,6 +78,17 @@
         .map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`)
         .join('')}</select>`,
     stack: (top, bottom) => `<div class="cell-stack">${top}<br><small class="muted">${bottom}</small></div>`,
+    payBadge: (p) => `<span class="badge pay-${esc(p || 'unpaid')}">${esc(PAYMENT_LABEL[p] || PAYMENT_LABEL.unpaid)}</span>`,
+    paymentSelect: (o) => {
+      const p = o.paymentStatus || 'unpaid';
+      return `<select class="status-select pay-${esc(p)}" data-payment-select aria-label="Ubah status pembayaran">${Object.entries(PAYMENT_LABEL)
+        .map(([k, v]) => `<option value="${k}"${k === p ? ' selected' : ''}>${v}</option>`)
+        .join('')}</select>`;
+    },
+    // Tanda laporan kurang (tampil selama order belum Selesai lagi)
+    reportChip: (o) => (o.report && o.status !== 'completed'
+      ? `<span class="report-chip" title="${esc(o.report.note || 'Dilaporkan kurang oleh user')}">⚠ Lapor kurang ${Number(o.report.short) || ''}${o.report.note ? ` · ${esc(o.report.note.length > 40 ? `${o.report.note.slice(0, 40)}…` : o.report.note)}` : ''}</span>`
+      : ''),
     roleBadge: (r) => `<span class="badge badge-${esc(r)}">${esc(r)}</span>`,
   };
 
@@ -171,7 +186,7 @@
       wasDown = false;
     };
     es.onerror = () => { setState('off'); wasDown = true; };
-    ['order', 'user', 'file'].forEach((channel) =>
+    ['order', 'user', 'file', 'payment'].forEach((channel) =>
       es.addEventListener(channel, (e) => {
         let data;
         try { data = JSON.parse(e.data); } catch { return; }
@@ -195,6 +210,7 @@
       lengthMenu: [10, 25, 50, 100],
       order: [[0, 'desc']],
       language: { ...LANG, searchPlaceholder: 'Cari code, link, nama, atau username…' },
+      search: { search: new URLSearchParams(window.location.search).get('q') || '' }, // mis. dari menu Pembayaran
       ajax: serverAjax('/admin/api/orders', () => ({ status })),
       columns: [
         { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
@@ -205,9 +221,10 @@
         {
           data: 'link', name: 'clicks',
           render: (l, t, o) =>
-            `<div class="link-stack">${html.link(l, 45)}${o.code ? `<span class="code-chip" title="Code">Code: <b>${esc(o.code)}</b></span>` : ''}<div class="go-row">${html.go(l, `/admin/orders/${o.id}/click`)}${html.progress(o)}</div></div>`,
+            `<div class="link-stack">${html.link(l, 45)}${o.code ? `<span class="code-chip" title="Code">Code: <b>${esc(o.code)}</b></span>` : ''}${html.reportChip(o)}<div class="go-row">${html.go(l, `/admin/orders/${o.id}/click`)}${html.progress(o)}</div></div>`,
         },
         { data: 'status', name: 'status', render: (s, t, o) => html.statusSelect(o) },
+        { data: 'paymentStatus', name: 'paymentStatus', render: (p, t, o) => html.paymentSelect(o) },
         {
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, o) => `<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Hapus</button>`,
@@ -237,11 +254,14 @@
 
     // Ubah status langsung dari tabel
     ordersTable.addEventListener('change', async (e) => {
-      const sel = e.target.closest('[data-status-select]');
+      const sel = e.target.closest('[data-status-select], [data-payment-select]');
       if (!sel) return;
       const id = sel.closest('tr').id.replace('row-', '');
+      const isPay = sel.matches('[data-payment-select]');
       try {
-        const res = await api('PATCH', `/admin/orders/${id}/status`, { status: sel.value });
+        const res = isPay
+          ? await api('PATCH', `/admin/orders/${id}/payment`, { paymentStatus: sel.value })
+          : await api('PATCH', `/admin/orders/${id}/status`, { status: sel.value });
         toast(res.message);
         applyOrder(res.order);
       } catch (err) {
@@ -252,7 +272,8 @@
 
     ordersTable.addEventListener('click', async (e) => {
       const del = e.target.closest('[data-delete-order]');
-      if (!del || !window.confirm('Hapus order ini?')) return;
+      if (!del) return;
+      if (!(await confirmUI({ title: 'Hapus order?', message: 'Order ini akan dihapus permanen dan tidak bisa dikembalikan.', tone: 'danger', okText: 'Hapus' }))) return;
       try {
         toast((await api('DELETE', `/admin/orders/${del.dataset.deleteOrder}`)).message);
         reload();
@@ -332,7 +353,7 @@
         if (toggle) {
           toast((await api('PATCH', `/admin/users/${toggle.dataset.toggleUser}/toggle`)).message);
           reload();
-        } else if (del && window.confirm(`Hapus user ${del.dataset.name}? Semua order miliknya ikut terhapus.`)) {
+        } else if (del && await confirmUI({ title: `Hapus user ${del.dataset.name}?`, message: 'Semua order dan bukti bayar milik user ini ikut terhapus. Tindakan ini tidak bisa dibatalkan.', tone: 'danger', okText: 'Hapus user' })) {
           toast((await api('DELETE', `/admin/users/${del.dataset.deleteUser}`)).message);
           reload();
         }
@@ -407,7 +428,8 @@
 
     filesTable.addEventListener('click', async (e) => {
       const del = e.target.closest('[data-delete-file]');
-      if (!del || !window.confirm(`Hapus file "${del.dataset.name}"?`)) return;
+      if (!del) return;
+      if (!(await confirmUI({ title: 'Hapus file?', message: `"${del.dataset.name}" akan dihapus permanen dari server.`, tone: 'danger', okText: 'Hapus' }))) return;
       try {
         toast((await api('DELETE', `/admin/files/${del.dataset.deleteFile}`)).message);
         reload();
@@ -481,7 +503,8 @@
         if (!job) return;
         e.preventDefault();
         e.stopPropagation();
-        if (window.confirm('Batalkan upload yang sedang berjalan?')) job.cancel();
+        confirmUI({ title: 'Batalkan upload?', message: 'Upload yang sedang berjalan akan dihentikan. File yang sudah selesai tetap tersimpan.', tone: 'danger', okText: 'Batalkan upload', cancelText: 'Lanjutkan' })
+          .then((yes) => { if (yes) job?.cancel(); });
       };
       form.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) askCancel(e); }, true);
       dialog?.addEventListener('cancel', askCancel);
@@ -613,6 +636,222 @@
     }
   }
 
+  /* --------------------------- Admin: pembayaran --------------------------- */
+
+  const payUsersTable = document.querySelector('table[data-table="admin-pay-users"]');
+  const payHistoryTable = document.querySelector('table[data-table="admin-pay-history"]');
+  if (payUsersTable && payHistoryTable) {
+    const showAll = document.querySelector('[data-show-all]');
+    const userCell = (u) =>
+      u && u.name ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(user dihapus)</span>';
+
+    const dtUsers = new DataTable(payUsersTable, baseOptions(payUsersTable, {
+      serverSide: true,
+      searchDelay: 350,
+      lengthMenu: [10, 25, 50, 100],
+      order: [[1, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Cari nama atau username…', emptyTable: 'Tidak ada tagihan. Semua order sudah dibayar 🎉', zeroRecords: 'Tidak ada user yang cocok' },
+      ajax: serverAjax('/admin/payments/api/users', () => ({ show: showAll?.checked ? 'all' : '' })),
+      columns: [
+        { data: 'name', name: 'name', render: (n, t, r) => userCell(r) },
+        { data: 'unpaidCount', name: 'unpaidCount', render: (n) => (n ? `<span><strong>${n}</strong> order</span>` : '<span class="muted">0</span>') },
+        { data: 'unpaidTotal', orderable: false, render: (v) => (v ? `<strong class="money due">${rupiah(v)}</strong>` : '<span class="muted">Rp0</span>') },
+        { data: 'paidTotal', name: 'paidTotal', render: (v, t, r) => html.stack(`<span class="money">${rupiah(v)}</span>`, `${r.paidCount} order`) },
+        { data: 'lastOrderAt', name: 'lastOrderAt', render: (d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '-') },
+        {
+          data: null, orderable: false, className: 'actions dt-right',
+          render: (d, t, r) =>
+            `<a class="btn btn-sm btn-ghost" href="/admin/orders?q=${encodeURIComponent(r.username || '')}" data-orders-of="${esc(r.username || '')}">Order</a>${r.unpaidCount
+              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${r.unpaidTotal}">✓ Tandai lunas</button>`
+              : ''}`,
+        },
+      ],
+    }));
+
+    const dtHistory = new DataTable(payHistoryTable, baseOptions(payHistoryTable, {
+      serverSide: true,
+      searchDelay: 350,
+      lengthMenu: [10, 25, 50, 100],
+      order: [[0, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Cari code, nama, atau username…', emptyTable: 'Belum ada pembayaran.' },
+      ajax: serverAjax('/admin/payments/api/history', () => ({})),
+      columns: [
+        { data: 'paidAt', name: 'paidAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
+        { data: 'user', orderable: false, render: userCell },
+        { data: 'code', name: 'code', render: (c) => (c ? `<span class="code-text">${esc(c)}</span>` : '<span class="muted">—</span>') },
+        { data: 'status', orderable: false, render: html.badge },
+        { data: 'paidAmount', name: 'paidAmount', render: (v) => `<strong class="money paid">${rupiah(v)}</strong>` },
+        {
+          data: null, orderable: false, className: 'actions dt-right',
+          render: (d, t, o) => `<button type="button" class="btn btn-sm btn-ghost" data-unpay="${esc(o.id)}" data-code="${esc(o.code || '')}">Batalkan</button>`,
+        },
+      ],
+    }));
+
+    /* ---- Verifikasi bukti bayar ---- */
+    const verifyTable = document.querySelector('table[data-table="admin-pay-verify"]');
+    const verifyStatus = document.querySelector('[data-verify-status]');
+    const REVIEW_LABEL = { pending: 'Menunggu verifikasi', approved: 'Disetujui', rejected: 'Ditolak' };
+    const reviewBadge = (p) => {
+      const b = `<span class="badge review-${esc(p.status)}">${esc(REVIEW_LABEL[p.status] || p.status)}</span>`;
+      const by = p.reviewedBy ? `oleh @${esc(p.reviewedBy.username)}` : '';
+      const note = p.note ? `“${esc(p.note)}”` : '';
+      return [by, note].some(Boolean) ? html.stack(b, [by, note].filter(Boolean).join(' · ')) : b;
+    };
+    const codesText = (codes) => {
+      const list = (codes || []).filter(Boolean);
+      return list.length > 3 ? `${list.slice(0, 3).join(', ')} +${list.length - 3}` : list.join(', ');
+    };
+    const dtVerify = verifyTable && new DataTable(verifyTable, baseOptions(verifyTable, {
+      serverSide: true,
+      searchDelay: 350,
+      lengthMenu: [10, 25, 50, 100],
+      order: [[0, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Cari code, nama, atau username…', emptyTable: 'Tidak ada bukti bayar.' },
+      ajax: serverAjax('/admin/payments/api/verifications', () => ({ status: verifyStatus ? verifyStatus.value : 'pending' })),
+      columns: [
+        { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
+        { data: 'user', orderable: false, render: userCell },
+        {
+          data: 'amount', name: 'amount',
+          render: (v, t, p) => html.stack(`<strong class="money">${rupiah(v)}</strong>`, `${p.count} order${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`),
+        },
+        {
+          data: 'proofUrl', orderable: false,
+          render: (u, t, p) => `<button type="button" class="proof-thumb" data-view-proof="${esc(p.id)}" title="Lihat bukti bayar"><img src="${esc(u)}" alt="Bukti bayar" loading="lazy"></button>`,
+        },
+        { data: 'status', orderable: false, render: (s, t, p) => reviewBadge(p) },
+        {
+          data: null, orderable: false, className: 'actions dt-right',
+          render: (d, t, p) => (p.status === 'pending'
+            ? `<button type="button" class="btn btn-sm btn-primary" data-approve="${esc(p.id)}">✓ Setujui</button> <button type="button" class="btn btn-sm btn-danger" data-reject="${esc(p.id)}">Tolak</button>`
+            : `<button type="button" class="btn btn-sm btn-ghost" data-view-proof="${esc(p.id)}">Lihat</button>`),
+        },
+      ],
+    }));
+
+    // Ringkasan angka di atas
+    const refreshStats = async () => {
+      try {
+        const st = await api('GET', '/admin/payments/api/summary');
+        Object.entries(st).forEach(([key, value]) =>
+          document.querySelectorAll(`[data-pay-stat="${key}"]`).forEach((el) => {
+            const text = el.hasAttribute('data-money') ? rupiah(value) : String(value);
+            if (el.hasAttribute('data-hide-zero')) el.hidden = !value;
+            if (el.textContent !== text) { el.textContent = text; flashRow(el); }
+          })
+        );
+      } catch (err) { toast(err.message, 'error'); }
+    };
+
+    const reloadAll = debounce(() => {
+      dtVerify?.ajax.reload(null, false);
+      dtUsers.ajax.reload(null, false);
+      dtHistory.ajax.reload(null, false);
+      refreshStats();
+    }, 300);
+
+    // Tab tanpa memuat ulang halaman (#verifikasi / #tagihan / #riwayat)
+    const tabs = document.querySelectorAll('[data-pay-tab]');
+    const TAB_HASH = { verify: '#verifikasi', bills: '#tagihan', history: '#riwayat' };
+    const showTab = (name) => {
+      tabs.forEach((t) => t.classList.toggle('active', t.dataset.payTab === name));
+      document.querySelectorAll('[data-pay-panel]').forEach((p) => { p.hidden = p.dataset.payPanel !== name; });
+      ({ verify: dtVerify, bills: dtUsers, history: dtHistory })[name]?.columns.adjust();
+      history.replaceState(null, '', TAB_HASH[name]);
+    };
+    document.querySelectorAll('[data-pay-tab], [data-pay-tab-link]').forEach((t) => t.addEventListener('click', (e) => {
+      e.preventDefault();
+      showTab(t.dataset.payTab || t.dataset.payTabLink);
+    }));
+    const fromHash = Object.keys(TAB_HASH).find((k) => TAB_HASH[k] === window.location.hash);
+    if (fromHash) showTab(fromHash);
+    document.querySelectorAll('[data-hide-zero]').forEach((el) => { el.hidden = !Number(el.textContent); });
+
+    verifyStatus?.addEventListener('change', () => dtVerify.ajax.reload());
+
+    // Setujui / tolak (dari tabel atau dari dialog bukti)
+    const proofDialog = document.getElementById('proof-dialog');
+    async function reviewPayment(id, approve) {
+      let body;
+      const row = dtVerify?.row(`#row-${id}`).data();
+      const details = row
+        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(user dihapus)'], ['Tagihan', `${row.count} order × ${rupiah(row.price)}`], ['Total', rupiah(row.amount)]]
+        : [];
+      if (approve) {
+        const ok = await confirmUI({ title: 'Setujui pembayaran?', message: 'Semua order di bukti bayar ini akan ditandai Lunas.', details, tone: 'success', okText: '✓ Setujui' });
+        if (!ok) return false;
+      } else {
+        const note = await confirmUI({
+          title: 'Tolak bukti bayar?', message: 'Order di bukti ini kembali menjadi Belum bayar dan user bisa mengirim ulang bukti.', details, tone: 'danger', okText: 'Tolak',
+          input: { label: 'Alasan penolakan (opsional, terlihat oleh user)', placeholder: 'Contoh: nominal transfer tidak sesuai', maxlength: 300 },
+        });
+        if (note === null) return false;
+        body = { note };
+      }
+      try {
+        toast((await api('POST', `/admin/payments/${id}/${approve ? 'approve' : 'reject'}`, body)).message);
+        reloadAll();
+        return true;
+      } catch (err) { toast(err.message, 'error'); reloadAll(); return false; }
+    }
+    function openProof(id) {
+      const row = dtVerify.row(`#row-${id}`).data();
+      if (!row || !proofDialog) return;
+      proofDialog.dataset.id = id;
+      proofDialog.querySelector('[data-proof-img]').src = row.proofUrl;
+      proofDialog.querySelector('[data-proof-full]').href = row.proofUrl;
+      proofDialog.querySelector('[data-proof-info]').innerHTML =
+        `<div><strong>${row.user ? `${esc(row.user.name)} (@${esc(row.user.username)})` : '(user dihapus)'}</strong> · ${esc(fmtDateTime(row.createdAt))}</div>
+         <div>${row.count} order × ${rupiah(row.price)} = <strong class="money">${rupiah(row.amount)}</strong> · ${esc(row.method)}</div>
+         ${row.codes?.length ? `<div class="code-text small">${esc(row.codes.filter(Boolean).join(', '))}</div>` : ''}
+         <div>${reviewBadge(row)}</div>`;
+      proofDialog.querySelectorAll('[data-proof-approve], [data-proof-reject]').forEach((b) => { b.hidden = row.status !== 'pending'; });
+      proofDialog.showModal();
+    }
+    verifyTable?.addEventListener('click', async (e) => {
+      const view = e.target.closest('[data-view-proof]');
+      const ok = e.target.closest('[data-approve]');
+      const no = e.target.closest('[data-reject]');
+      if (view) openProof(view.dataset.viewProof);
+      else if (ok) { ok.disabled = true; if (!(await reviewPayment(ok.dataset.approve, true))) ok.disabled = false; }
+      else if (no) { no.disabled = true; if (!(await reviewPayment(no.dataset.reject, false))) no.disabled = false; }
+    });
+    proofDialog?.querySelector('[data-proof-approve]')?.addEventListener('click', async () => {
+      if (await reviewPayment(proofDialog.dataset.id, true)) proofDialog.close();
+    });
+    proofDialog?.querySelector('[data-proof-reject]')?.addEventListener('click', async () => {
+      if (await reviewPayment(proofDialog.dataset.id, false)) proofDialog.close();
+    });
+
+    showAll?.addEventListener('change', () => dtUsers.ajax.reload());
+
+    payUsersTable.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-pay-user]');
+      if (!btn) return;
+      const { name, count, total } = btn.dataset;
+      if (!(await confirmUI({ title: 'Tandai lunas?', message: `Semua tagihan milik ${name} akan ditandai Lunas.`, details: [['Jumlah', `${count} order`], ['Total', rupiah(total)]], tone: 'success', okText: '✓ Tandai lunas' }))) return;
+      btn.disabled = true;
+      try {
+        toast((await api('POST', `/admin/payments/users/${btn.dataset.payUser}/pay`)).message);
+        reloadAll();
+      } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+    });
+
+    payHistoryTable.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-unpay]');
+      if (!btn) return;
+      if (!(await confirmUI({ title: 'Batalkan pelunasan?', message: `Order ${btn.dataset.code || ''} akan kembali menjadi Belum bayar.`.replace('  ', ' '), tone: 'danger', okText: 'Batalkan pelunasan', cancelText: 'Tutup' }))) return;
+      btn.disabled = true;
+      try {
+        toast((await api('POST', `/admin/payments/orders/${btn.dataset.unpay}/unpay`)).message);
+        reloadAll();
+      } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
+    });
+
+    live.on((channel) => { if (['order', 'user', 'payment', 'resync'].includes(channel)) reloadAll(); });
+  }
+
   /* ---------------------------- Admin: dashboard --------------------------- */
 
   const dashOrders = document.querySelector('table[data-table="dash-orders"]');
@@ -673,12 +912,64 @@
         // Member hanya melihat code; link disembunyikan (tidak dikirim server)
         { data: 'code', defaultContent: '', render: displayOnly((c) => (c ? `<span class="code-text">${esc(c)}</span>` : '<span class="muted">—</span>'), (c) => c || '') },
         { data: 'createdAt', render: (d, type) => (type === 'display' || type === 'filter' ? fmtDateTime(d) : new Date(d).getTime()) },
-        { data: 'status', render: (s, type) => (type === 'display' ? html.badge(s) : type === 'filter' ? STATUS_LABEL[s] : s) },
+        {
+          data: 'status',
+          render: (s, type, o) => (type === 'display' ? (o.report && s !== 'completed' ? `<div class="cell-stack">${html.badge(s)}<br>${html.reportChip(o)}</div>` : html.badge(s)) : type === 'filter' ? STATUS_LABEL[s] : s),
+        },
+        {
+          data: 'paymentStatus', defaultContent: 'unpaid',
+          render: (p, type) => (type === 'display' ? html.payBadge(p) : type === 'filter' ? PAYMENT_LABEL[p] || PAYMENT_LABEL.unpaid : p),
+        },
         { data: 'clicks', render: displayOnly((c, o) => html.progress(o)) },
+        {
+          data: null, orderable: false, searchable: false, className: 'actions dt-right',
+          // Selalu tampil; aktif hanya untuk order Selesai (lainnya pudar + penjelasan saat diklik)
+          render: (d, t, o) => (o.status === 'completed'
+            ? `<button type="button" class="btn btn-sm btn-report" data-report="${esc(o.id)}">⚠ Lapor kurang</button>`
+            : `<button type="button" class="btn btn-sm btn-report is-off" data-report="${esc(o.id)}" aria-disabled="true" title="Bisa dilaporkan setelah order Selesai">⚠ Lapor kurang</button>`),
+        },
       ],
     }));
 
     searchByCode(dt);
+
+    // Lapor kurang: order Selesai dibuka lagi (Diproses) untuk diproses ulang
+    userOrders.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-report]');
+      if (!btn) return;
+      const o = dt.row(`#row-${btn.dataset.report}`).data();
+      if (!o) return;
+      const target = o.target || 10;
+      if (o.status !== 'completed') {
+        const why = {
+          pending: 'order masih Menunggu diproses',
+          processing: `order masih Diproses (${Math.min(o.clicks, target)}/${target})`,
+          cancelled: 'order sudah Dibatalkan',
+        }[o.status] || 'order belum Selesai';
+        toast(`Lapor kurang bisa dipakai setelah order Selesai (${target}/${target}). Saat ini ${why}.`, 'error');
+        return;
+      }
+      const v = await confirmUI({
+        title: 'Lapor kurang?',
+        message: 'Order akan dibuka lagi dengan status Diproses agar admin memproses ulang bagian yang kurang.',
+        details: [['Code', o.code || '—'], ['Progres sekarang', `${Math.min(o.clicks, target)}/${target}`]],
+        tone: 'danger',
+        icon: '⚠',
+        okText: 'Kirim laporan',
+        fields: [
+          { name: 'short', label: 'Kurang berapa?', type: 'number', min: 1, max: target, value: target, required: true, inputmode: 'numeric', hint: `Isi 1–${target}. Progres akan menjadi ${target} − jumlah kurang.` },
+          { name: 'note', label: 'Catatan (opsional)', type: 'textarea', maxlength: 300, placeholder: 'Contoh: hadiah baru masuk 7 dari 10' },
+        ],
+      });
+      if (!v) return;
+      btn.disabled = true;
+      try {
+        const res = await api('POST', `/orders/${o.id}/report`, { short: v.short, note: v.note });
+        toast(res.message);
+        patchRow(dt, res.order, { bump: true });
+        dt.draw(false);
+      } catch (err) { toast(err.message, 'error'); btn.disabled = false; reload(); }
+    });
 
     // Nomor urut 1..n mengikuti urutan, pencarian & halaman yang tampil
     dt.on('draw', () => {
@@ -687,9 +978,152 @@
     });
 
     const reload = debounce(() => dt.ajax.reload(null, false), 250);
+
+    /* ---- Tombol Pay: tagihan = jumlah order belum dibayar x harga per order ---- */
+    const payBtn = document.querySelector('[data-pay-open]');
+    const payDialog = document.getElementById('pay-dialog');
+    const q = (sel) => payDialog?.querySelector(sel);
+    let lastPay = null;
+    let proofMaxMb = 5; // diperbarui dari server
+
+    function renderPay(p) {
+      lastPay = p;
+      const amount = document.querySelector('[data-pay-amount]');
+      if (amount) amount.textContent = p.count ? `· ${rupiah(p.total)}` : '';
+      payBtn?.classList.toggle('has-bill', p.count > 0);
+      if (!payDialog) return;
+      q('[data-pay-count]').textContent = `${p.count} order`;
+      q('[data-pay-price]').textContent = rupiah(p.price);
+      q('[data-pay-total]').textContent = rupiah(p.total);
+      q('[data-pay-formula]').textContent = p.count ? `${p.count} × ${rupiah(p.price)} = ${rupiah(p.total)}` : 'Tidak ada tagihan. Semua order sudah dibayar.';
+      const codes = q('[data-pay-codes]');
+      codes.hidden = !p.orders.length;
+      codes.innerHTML = p.orders
+        .map((o) => `<li><span class="code-text">${o.code ? esc(o.code) : '—'}</span><small class="muted">${esc(fmtDateTime(o.createdAt))}</small></li>`)
+        .join('') + (p.count > p.orders.length ? `<li class="muted small">…dan ${p.count - p.orders.length} order lainnya</li>` : '');
+
+      // Tujuan transfer
+      if (p.account) {
+        q('[data-pay-method]').textContent = p.account.method || 'GoPay';
+        q('[data-pay-number]').textContent = p.account.number || '-';
+        q('[data-pay-name]').textContent = p.account.name || '-';
+      }
+      if (p.proofMaxMb) proofMaxMb = p.proofMaxMb;
+
+      // Status bukti bayar
+      const st = q('[data-pay-status]');
+      let msg = '';
+      let cls = '';
+      if (p.pending?.proofs) {
+        msg = `⏳ Bukti bayar <b>${rupiah(p.pending.amount)}</b> untuk ${p.pending.orders} order sedang diverifikasi admin.`;
+        cls = 'info';
+      } else if (p.latest?.status === 'rejected') {
+        msg = `❌ Bukti bayar terakhir (${rupiah(p.latest.amount)}) <b>ditolak</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Silakan kirim ulang bukti yang benar.`;
+        cls = 'error';
+      } else if (p.latest?.status === 'approved' && !p.count) {
+        msg = `✅ Pembayaran terakhir ${rupiah(p.latest.amount)} sudah dikonfirmasi.`;
+        cls = 'ok';
+      }
+      st.hidden = !msg;
+      st.className = `pay-status ${cls}`;
+      st.innerHTML = msg;
+      if (!p.count && p.pending?.proofs) q('[data-pay-formula]').textContent = 'Tidak ada tagihan baru.';
+
+      // Form upload hanya jika ada tagihan
+      q('[data-pay-form-wrap]').hidden = !p.count;
+      q('[data-proof-submit]').hidden = !p.count;
+      if (amount && !p.count && p.pending?.proofs) amount.textContent = '· diverifikasi';
+    }
+    const loadPay = () => api('GET', '/api/payment').then(renderPay).catch((err) => toast(err.message, 'error'));
+    const refreshPay = debounce(loadPay, 300);
+
+    payBtn?.addEventListener('click', async () => {
+      if (lastPay) renderPay(lastPay);
+      payDialog?.showModal();
+      await loadPay(); // hitung ulang dari server setiap kali dibuka
+    });
+    loadPay();
+
+    /* ---- Upload bukti bayar ---- */
+    const proofForm = q('[data-proof-form]');
+    if (proofForm) {
+      const input = q('[data-proof-input]');
+      const preview = q('[data-proof-preview]');
+      const text = q('[data-proof-text]');
+      const submit = q('[data-proof-submit]');
+      const drop = q('[data-proof-drop]');
+      const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+      let previewUrl = null;
+
+      const resetProof = () => {
+        proofForm.reset();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+        preview.hidden = true;
+        preview.removeAttribute('src');
+        text.hidden = false;
+        drop.classList.remove('has-file');
+      };
+      const problem = (f) => {
+        if (!f) return 'Pilih foto/screenshot bukti bayar terlebih dahulu.';
+        if (!OK_TYPES.includes(f.type)) return 'Bukti bayar harus berupa gambar (JPG, PNG, atau WEBP).';
+        if (f.size > proofMaxMb * 1024 * 1024) return `Ukuran bukti bayar maksimal ${proofMaxMb} MB.`;
+        return null;
+      };
+
+      input.addEventListener('change', () => {
+        const f = input.files[0];
+        const err = f && problem(f);
+        if (err) { toast(err, 'error'); resetProof(); return; }
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = f ? URL.createObjectURL(f) : null;
+        preview.hidden = !f;
+        if (f) preview.src = previewUrl;
+        text.hidden = Boolean(f);
+        drop.classList.toggle('has-file', Boolean(f));
+      });
+      ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('drag'); }));
+      ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('drag')));
+      drop.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer?.files?.length) { input.files = e.dataTransfer.files; input.dispatchEvent(new Event('change')); }
+      });
+      payDialog.addEventListener('close', resetProof);
+
+      q('[data-copy-number]')?.addEventListener('click', async () => {
+        const num = q('[data-pay-number]').textContent.trim();
+        try { await navigator.clipboard.writeText(num); toast(`Nomor ${num} disalin.`); } catch { toast(num); }
+      });
+
+      proofForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = problem(input.files[0]);
+        if (err) return toast(err, 'error');
+        submit.disabled = true;
+        const label = submit.textContent;
+        submit.textContent = 'Mengirim…';
+        try {
+          const res = await fetch(proofForm.action, { method: 'POST', body: new FormData(proofForm), headers: { Accept: 'application/json' } });
+          if (res.status === 401) { window.location.href = '/login'; return; }
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'Upload bukti bayar gagal.');
+          toast(data.message);
+          resetProof();
+          await loadPay();
+          reload();
+        } catch (er) {
+          toast(er.message, 'error');
+        } finally {
+          submit.disabled = false;
+          submit.textContent = label;
+        }
+      });
+    }
+
     live.on((channel, d) => {
-      if (channel === 'resync') return reload();
+      if (channel === 'resync') { reload(); return refreshPay(); }
       if (channel !== 'order') return;
+      refreshPay(); // order baru / dihapus / status bayar berubah -> tagihan ikut berubah
       if (d.type === 'updated' && d.order && patchRow(dt, d.order, { bump: true })) dt.draw(false);
       else reload();
     });

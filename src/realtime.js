@@ -20,6 +20,9 @@ function orderPayload(order) {
     clicks: order.clicks ?? 0,
     target: order.target ?? 10,
     status: order.status,
+    paymentStatus: order.paymentStatus || 'unpaid',
+    report: order.report && order.report.at ? { short: order.report.short, note: order.report.note || '', at: order.report.at } : null,
+    reportCount: order.reportCount || 0,
   };
 }
 

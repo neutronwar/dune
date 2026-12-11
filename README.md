@@ -8,10 +8,14 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 **User** (`/dashboard`, satu halaman)
 - Tombol **+ Order**: tempel link, lalu kirim (hanya link http/https yang valid diterima)
 - Riwayat order dalam DataTable (cari, urutkan kolom, paginasi) beserta statusnya: Menunggu, Diproses, Selesai, Dibatalkan
+- Status pembayaran tiap order (default **Belum bayar**) dan tombol **Pay**: menampilkan tagihan = jumlah order belum dibayar × `ORDER_PRICE` (default Rp10.000). Order yang dibatalkan tidak ditagihkan.
+- **Lapor kurang** pada order yang sudah Selesai: user mengisi jumlah yang kurang (1–target) dan catatan opsional; order kembali **Diproses** dengan progres dimundurkan (mis. kurang 3 → 7/10) agar admin memproses ulang. Laporan tampil di tabel Order admin dan dikirim ke Telegram.
+- Di dialog Pay: tujuan transfer (`PAYMENT_METHOD`, `PAYMENT_ACCOUNT`, `PAYMENT_NAME`) dan upload **bukti bayar** (JPG/PNG/WEBP, maks. `PROOF_MAX_MB`). Setelah dikirim, order berstatus **Menunggu verifikasi** sampai admin menyetujui (Lunas) atau menolak (kembali Belum bayar, alasan terlihat oleh user).
 
 **Admin** (`/admin`)
 - Dashboard: total user, total order (dan order hari ini), jumlah per status, order dan user terbaru
-- Kelola order: filter status, cari berdasarkan link/code/nama/username, ubah status, hapus
+- Kelola order: filter status, cari berdasarkan link/code/nama/username, ubah status, tandai pembayaran Lunas/Belum bayar, hapus
+- Pembayaran (`/admin/payments`): tab **Verifikasi** bukti bayar (lihat foto, Setujui/Tolak), ringkasan belum dibayar / total lunas / lunas hari ini, tagihan per user (tombol **Tandai lunas** melunasi semua tagihan user sekaligus), riwayat lunas (bisa dibatalkan). Nominal lunas disimpan saat pelunasan, sehingga riwayat tidak berubah jika `ORDER_PRICE` diganti.
 - Kelola user: cari/filter, tambah, edit (termasuk role & reset password), aktifkan/nonaktifkan, hapus (order milik user ikut terhapus)
 - Files (`/admin/files`): upload banyak file sekaligus (klik atau seret & lepas, dengan progress), cari, urutkan, download, hapus. Jumlah download tercatat.
 
@@ -29,6 +33,13 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 - File selalu dikirim sebagai unduhan (`Content-Disposition: attachment`, `nosniff`), tidak pernah dibuka langsung di browser.
 - Folder `uploads/` tidak ikut git; sertakan dalam backup bersama database.
 
+**Notifikasi Telegram**
+- Isi `TELEGRAM_BOT_TOKEN` di `.env`. Bot memakai long polling, jadi tidak perlu webhook/domain publik.
+- Di chat pribadi atau grup bersama bot, ketik `/set` agar chat itu menerima notifikasi setiap ada bukti bayar baru (foto bukti + detail tagihan) dan laporan kurang dari user, `/unset` untuk berhenti, `/status` untuk melihat status.
+- Opsional `TELEGRAM_SET_SECRET`: jika diisi, `/set` wajib memakai kode (`/set kode`) agar orang lain tidak bisa ikut menerima notifikasi.
+- Opsional `APP_URL` untuk link verifikasi di pesan notifikasi.
+- Hanya satu instance aplikasi yang bisa menerima perintah bot dalam satu waktu; jalankan bot di server produksi saja (kosongkan token di lokal).
+
 **Username**
 - Login memakai username (bukan email). Username otomatis dibuat huruf kecil; spasi dan simbol dihapus (hanya `a-z0-9`, 3–30 karakter).
 - Data lama dengan email dimigrasi otomatis saat server start (`src/config/migrate.js`).
@@ -42,6 +53,15 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 ## Menjalankan
 
 Prasyarat: Node.js 20+ dan MongoDB berjalan di `localhost:27017`.
+
+Koneksi database diatur di `.env`, URI dan nama database dipisah:
+
+```env
+MONGODB_URI=mongodb://user:password@host:27017   # tanpa nama database
+MONGODB_DB=duneevent
+```
+
+Tanpa nama database di URI, login dicek di database `admin` (cocok untuk user `root`). Jika user dibuat di database lain, tambahkan `?authSource=<nama_db>`. Karakter khusus di password ditulis URL-encoded (`@` → `%40`).
 
 ```bash
 npm install
@@ -65,11 +85,12 @@ Segera ganti password tersebut setelah login.
 src/
   app.js               # setup Express, session, routing, error handler
   realtime.js          # Server-Sent Events: publish & stream /events
+  telegram.js          # bot Telegram: /set /unset & notifikasi bukti bayar
   seed.js              # admin awal + data contoh
   config/db.js         # koneksi MongoDB
-  models/              # User, Order, File
+  models/              # User, Order, Payment, File, TelegramChat
   middleware/auth.js   # loadUser, requireAuth, requireAdmin, guestOnly
-  routes/              # auth.js, admin.js, files.js, user.js
+  routes/              # auth.js, admin.js, files.js, payments.js, user.js
   utils/helpers.js     # label status, helper pencarian, dll.
   views/               # template EJS (admin/, user/, auth/, partials/)
 public/                # CSS & JS (js/tables.js = semua DataTables + realtime)

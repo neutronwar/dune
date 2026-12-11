@@ -1,0 +1,88 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <h1>Pembayaran <span class="live" data-live>Live</span></h1>
+    <p class="muted">Harga per order <strong data-pay-stat="price" data-money><%= formatRupiah(s.price) %></strong> · tagihan = order belum dibayar × harga</p>
+    <p class="muted small tg-status" data-tg-status>
+      <% if (s.telegramEnabled) { %>🔔 Telegram aktif · <span data-pay-stat="telegramChats"><%= s.telegramChats %></span> chat menerima notifikasi (ketik <code>/set</code> di chat bot untuk menambah)<% } else { %>🔕 Notifikasi Telegram nonaktif (isi TELEGRAM_BOT_TOKEN di .env)<% } %>
+    </p>
+  </div>
+</div>
+
+<section class="stats">
+  <a class="stat stat-link stat-wait" href="#verifikasi" data-pay-tab-link="verify">
+    <span class="stat-label">Menunggu verifikasi</span>
+    <span class="stat-value stat-money" data-pay-stat="pendingTotal" data-money><%= formatRupiah(s.pendingTotal) %></span>
+    <span class="stat-sub"><span data-pay-stat="pendingProofs"><%= s.pendingProofs %></span> bukti · <span data-pay-stat="pendingOrders"><%= s.pendingOrders %></span> order</span>
+  </a>
+  <div class="stat stat-due">
+    <span class="stat-label">Belum dibayar</span>
+    <span class="stat-value stat-money" data-pay-stat="unpaidTotal" data-money><%= formatRupiah(s.unpaidTotal) %></span>
+    <span class="stat-sub"><span data-pay-stat="unpaidCount"><%= s.unpaidCount %></span> order · <span data-pay-stat="unpaidUsers"><%= s.unpaidUsers %></span> user</span>
+  </div>
+  <div class="stat stat-paid">
+    <span class="stat-label">Total lunas</span>
+    <span class="stat-value stat-money" data-pay-stat="paidTotal" data-money><%= formatRupiah(s.paidTotal) %></span>
+    <span class="stat-sub"><span data-pay-stat="paidCount"><%= s.paidCount %></span> order</span>
+  </div>
+  <div class="stat">
+    <span class="stat-label">Lunas hari ini</span>
+    <span class="stat-value stat-money" data-pay-stat="paidTodayTotal" data-money><%= formatRupiah(s.paidTodayTotal) %></span>
+    <span class="stat-sub"><span data-pay-stat="paidTodayCount"><%= s.paidTodayCount %></span> order</span>
+  </div>
+</section>
+
+<nav class="tabs">
+  <a href="#verifikasi" data-pay-tab="verify" class="active">Verifikasi <span class="tab-count" data-pay-stat="pendingProofs" data-hide-zero><%= s.pendingProofs %></span></a>
+  <a href="#tagihan" data-pay-tab="bills">Tagihan per user</a>
+  <a href="#riwayat" data-pay-tab="history">Riwayat lunas</a>
+</nav>
+
+<section class="card table-card" data-pay-panel="verify">
+  <div class="card-head">
+    <h2>Bukti bayar</h2>
+    <select data-verify-status aria-label="Filter status bukti bayar" class="select-sm">
+      <option value="pending" selected>Menunggu verifikasi</option>
+      <option value="approved">Disetujui</option>
+      <option value="rejected">Ditolak</option>
+      <option value="">Semua</option>
+    </select>
+  </div>
+  <table class="table" data-table="admin-pay-verify">
+    <thead><tr><th>Dikirim</th><th>User</th><th>Tagihan</th><th>Bukti</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
+  </table>
+</section>
+
+<dialog id="proof-dialog" class="dialog dialog-wide">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2>Bukti bayar</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div class="proof-info" data-proof-info></div>
+    <a data-proof-full target="_blank" rel="noopener"><img class="proof-full" data-proof-img alt="Bukti bayar"></a>
+    <div class="form-actions" data-proof-actions>
+      <button type="button" class="btn btn-ghost" data-close>Tutup</button>
+      <button type="button" class="btn btn-danger" data-proof-reject>Tolak</button>
+      <button type="button" class="btn btn-primary" data-proof-approve>✓ Setujui</button>
+    </div>
+  </div>
+</dialog>
+
+<section class="card table-card" data-pay-panel="bills" hidden>
+  <div class="card-head">
+    <h2>Tagihan per user</h2>
+    <label class="check"><input type="checkbox" data-show-all> Tampilkan juga user tanpa tagihan</label>
+  </div>
+  <table class="table" data-table="admin-pay-users">
+    <thead><tr><th>User</th><th>Belum dibayar</th><th>Tagihan</th><th>Sudah lunas</th><th>Order terakhir</th><th class="actions-col">Aksi</th></tr></thead>
+  </table>
+</section>
+
+<section class="card table-card" data-pay-panel="history" hidden>
+  <div class="card-head"><h2>Riwayat lunas</h2></div>
+  <table class="table" data-table="admin-pay-history">
+    <thead><tr><th>Dibayar</th><th>User</th><th>Code</th><th>Status order</th><th>Nominal</th><th class="actions-col">Aksi</th></tr></thead>
+  </table>
+</section>
+<%- include('../../partials/admin-end') %>
