@@ -1,0 +1,42 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <a href="/admin/users" class="back">← Kembali ke users</a>
+    <h1><%= isNew ? 'Tambah user' : 'Edit user' %></h1>
+  </div>
+</div>
+
+<div class="card form-card">
+  <form method="post" action="<%= isNew ? '/admin/users' : '/admin/users/' + user._id %>" class="form">
+    <% if (!isNew) { %><input type="hidden" name="_method" value="PUT"><% } %>
+    <div class="form-row">
+      <label>Nama
+        <input type="text" name="name" value="<%= user.name || '' %>" required minlength="2">
+      </label>
+      <label>Username
+        <input type="text" name="username" value="<%= user.username || '' %>" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" data-username>
+        <small class="muted field-hint">Huruf kecil &amp; angka saja; spasi/simbol otomatis dihapus.</small>
+      </label>
+    </div>
+    <div class="form-row">
+      <label>Role
+        <select name="role">
+          <option value="user" <%= user.role === 'user' ? 'selected' : '' %>>User</option>
+          <option value="admin" <%= user.role === 'admin' ? 'selected' : '' %>>Admin</option>
+        </select>
+      </label>
+      <label><%= isNew ? 'Password' : 'Password baru' %>
+        <input type="password" name="password" minlength="6" <%= isNew ? 'required' : '' %> autocomplete="new-password"
+               placeholder="<%= isNew ? 'Minimal 6 karakter' : 'Kosongkan jika tidak diganti' %>">
+      </label>
+    </div>
+    <label class="check">
+      <input type="checkbox" name="isActive" <%= user.isActive ? 'checked' : '' %>> Akun aktif
+    </label>
+    <div class="form-actions">
+      <a href="/admin/users" class="btn btn-ghost">Batal</a>
+      <button class="btn btn-primary"><%= isNew ? 'Simpan user' : 'Simpan perubahan' %></button>
+    </div>
+  </form>
+</div>
+<%- include('../../partials/admin-end') %>

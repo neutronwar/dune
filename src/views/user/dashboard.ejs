@@ -1,0 +1,36 @@
+<%- include('../partials/user-start') %>
+<section class="hero card">
+  <div>
+    <h1>Halo, <%= currentUser.name.split(' ')[0] %> 👋</h1>
+    <p class="muted">Klik tombol Order, tempel link Anda, lalu kirim. Status order bisa dipantau di bawah.</p>
+  </div>
+  <button type="button" class="btn btn-primary btn-lg" data-open="order-dialog">+ Order</button>
+</section>
+
+<dialog id="order-dialog" class="dialog" <%= orderError ? 'data-autoopen' : '' %>>
+  <form method="post" action="/orders" class="form">
+    <div class="dialog-head">
+      <h2>Order baru</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <% if (orderError) { %><div class="alert alert-error"><%= orderError %></div><% } %>
+    <label>Link
+      <input type="text" name="link" value="<%= link %>" placeholder="https://…/?code=…" required maxlength="2048" inputmode="url" autocomplete="off" autofocus
+             pattern=".*[?&amp;]code=[^&amp;#\s]+.*" title="Link invalid: link harus memiliki code, mis. ...?code=19774_2347fi">
+    </label>
+    <p class="muted small form-hint">Link harus memiliki <b>code</b>, contoh: <span class="code-text">https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi</span></p>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Batal</button>
+      <button class="btn btn-primary">Kirim order</button>
+    </div>
+  </form>
+</dialog>
+
+<section class="card table-card">
+  <div class="card-head"><h2>Riwayat order</h2><span class="live" data-live>Live</span></div>
+  <table class="table" data-table="user-orders">
+    <thead><tr><th class="no-col">No</th><th>Code</th><th>Tanggal</th><th>Status</th><th>Progres</th></tr></thead>
+  </table>
+</section>
+<%- include('../partials/user-end') %>

@@ -1,0 +1,45 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <h1>Files <span class="live" data-live>Live</span></h1>
+    <p class="muted"><span data-total>–</span> file · total <span data-total-size>–</span></p>
+  </div>
+  <button type="button" class="btn btn-primary" data-open="upload-dialog">⬆ Upload file</button>
+</div>
+
+<dialog id="upload-dialog" class="dialog">
+  <form method="post" action="/admin/files" enctype="multipart/form-data" class="form" data-upload-form>
+    <div class="dialog-head">
+      <h2>Upload file</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+
+    <label class="dropzone" data-dropzone>
+      <input type="file" name="files" multiple required data-file-input>
+      <span class="dropzone-icon">📁</span>
+      <strong>Klik untuk memilih file</strong>
+      <span class="muted small">atau seret &amp; lepas file ke sini</span>
+      <span class="muted small">Maks. <%= maxFiles %> file, masing-masing <%= maxMb >= 1024 ? (Math.round(maxMb / 102.4) / 10).toString().replace('.', ',') + ' GB' : maxMb + ' MB' %></span>
+      <span class="muted small">File besar dikirim bertahap per <%= chunkMb %> MB, dan otomatis dilanjutkan jika koneksi putus</span>
+    </label>
+
+    <ul class="file-list" data-file-list hidden></ul>
+
+    <div class="upload-progress" data-upload-progress hidden>
+      <div class="progress-bar"><span data-upload-bar></span></div>
+      <small class="muted" data-upload-text>0%</small>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Batal</button>
+      <button class="btn btn-primary" data-upload-submit>Upload</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="card table-card">
+  <table class="table" data-table="admin-files" data-max-mb="<%= maxMb %>" data-max-files="<%= maxFiles %>">
+    <thead><tr><th>Nama file</th><th>Ukuran</th><th>Diupload oleh</th><th>Tanggal</th><th>Download</th><th class="actions-col">Aksi</th></tr></thead>
+  </table>
+</div>
+<%- include('../../partials/admin-end') %>

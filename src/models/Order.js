@@ -1,0 +1,62 @@
+const mongoose = require('mongoose');
+
+const ORDER_STATUSES = ['pending', 'processing', 'completed', 'cancelled'];
+const DEFAULT_TARGET = 10; // jumlah klik "Go to link" sampai order otomatis selesai
+
+// Ambil parameter ?code=... dari link, mis. https://lordsmobile.igg.com/event/x/?code=19774_2347fi -> "19774_2347fi"
+function extractCode(link) {
+  try {
+    const code = new URL(link).searchParams.get('code');
+    return code ? code.trim().slice(0, 200) || null : null;
+  } catch {
+    return null;
+  }
+}
+
+const orderSchema = new mongoose.Schema(
+  {
+    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    link: { type: String, required: true, trim: true, maxlength: 2048 },
+    code: { type: String, trim: true, maxlength: 200, default: null, index: true },
+    status: { type: String, enum: ORDER_STATUSES, default: 'pending', index: true },
+    clicks: { type: Number, default: 0, min: 0 },
+    target: { type: Number, default: DEFAULT_TARGET, min: 1 },
+  },
+  { timestamps: true }
+);
+
+// Code selalu mengikuti link
+orderSchema.pre('validate', function setCode() {
+  if (this.isModified('link')) this.code = extractCode(this.link);
+});
+
+/**
+ * Catat satu klik "Go to link" secara atomik.
+ * - Hanya order berstatus Menunggu/Diproses yang belum mencapai target yang dihitung.
+ * - Klik pertama memindahkan status ke "processing"; saat clicks == target status jadi "completed".
+ * Mengembalikan { order, counted } atau null jika order tidak ada.
+ */
+orderSchema.statics.registerClick = async function registerClick(id) {
+  const clicks = { $ifNull: ['$clicks', 0] };
+  const target = { $ifNull: ['$target', DEFAULT_TARGET] };
+
+  const updated = await this.findOneAndUpdate(
+    { _id: id, status: { $in: ['pending', 'processing'] }, $expr: { $lt: [clicks, target] } },
+    [
+      { $set: { clicks: { $add: [clicks, 1] }, target, updatedAt: '$$NOW' } },
+      { $set: { status: { $cond: [{ $gte: ['$clicks', '$target'] }, 'completed', 'processing'] } } },
+    ],
+    { returnDocument: 'after', updatePipeline: true, timestamps: false }
+  );
+  if (updated) return { order: updated, counted: true };
+
+  const order = await this.findById(id);
+  return order ? { order, counted: false } : null;
+};
+
+const Order = mongoose.model('Order', orderSchema);
+Order.STATUSES = ORDER_STATUSES;
+Order.DEFAULT_TARGET = DEFAULT_TARGET;
+Order.extractCode = extractCode;
+
+module.exports = Order;

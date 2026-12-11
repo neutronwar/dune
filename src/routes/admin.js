@@ -1,0 +1,264 @@
+const express = require('express');
+const User = require('../models/User');
+const Order = require('../models/Order');
+const { requireAdmin } = require('../middleware/auth');
+const { escapeRegex, notFound, safeRedirect, codeFromSearch } = require('../utils/helpers');
+const { publishOrder, publishUser, orderPayload } = require('../realtime');
+
+const router = express.Router();
+
+router.use(requireAdmin);
+
+// Menu Files: upload & download (lihat routes/files.js)
+router.use('/files', require('./files'));
+
+/* ------------------------------- Helpers ------------------------------- */
+
+const wantsJson = (req) => (req.get('Accept') || '').includes('application/json');
+
+// Balas JSON untuk fetch (DataTables) atau flash + redirect untuk form biasa
+function reply(req, res, { ok = true, message, status, redirect, data = {} }) {
+  if (wantsJson(req)) {
+    return res.status(status || (ok ? 200 : 400)).json(ok ? { ok, message, ...data } : { ok, error: message });
+  }
+  req.flash(ok ? 'success' : 'error', message);
+  res.redirect(redirect);
+}
+
+// Parameter DataTables server-side (dikirim datar oleh public/js/tables.js)
+function dtParams(query, sortable, defaultSort) {
+  const start = Math.max(0, parseInt(query.start, 10) || 0);
+  const length = Math.min(100, Math.max(1, parseInt(query.length, 10) || 10));
+  const search = String(query.q || '').trim().slice(0, 100);
+  const field = sortable[query.col];
+  const sort = field ? { [field]: query.dir === 'asc' ? 1 : -1 } : { ...defaultSort };
+  return { draw: parseInt(query.draw, 10) || 0, start, length, search, sort: { ...sort, _id: -1 } };
+}
+
+const orderRow = (o) => ({
+  ...orderPayload(o),
+  link: o.link,
+  code: o.code || null,
+  createdAt: o.createdAt,
+  user: o.user && o.user.name ? { name: o.user.name, username: o.user.username } : null,
+});
+
+const userRow = (u, selfId) => ({
+  id: String(u._id),
+  name: u.name,
+  username: u.username,
+  role: u.role,
+  isActive: u.isActive,
+  createdAt: u.createdAt,
+  lastLoginAt: u.lastLoginAt || null,
+  isSelf: String(u._id) === String(selfId),
+});
+
+/* ------------------------------ Dashboard ------------------------------ */
+
+async function dashboardData(selfId) {
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+
+  const [totalUsers, totalAdmins, inactiveUsers, totalOrders, todayOrders, byStatus, recentOrders, recentUsers] =
+    await Promise.all([
+      User.countDocuments({ role: 'user' }),
+      User.countDocuments({ role: 'admin' }),
+      User.countDocuments({ isActive: false }),
+      Order.countDocuments(),
+      Order.countDocuments({ createdAt: { $gte: startOfToday } }),
+      Order.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      Order.find().sort({ createdAt: -1 }).limit(10).populate('user', 'name username'),
+      User.find().sort({ createdAt: -1 }).limit(10),
+    ]);
+
+  const status = Object.fromEntries(Order.STATUSES.map((s) => [s, 0]));
+  byStatus.forEach((s) => { status[s._id] = s.count; });
+
+  return {
+    stats: { totalUsers, totalAdmins, inactiveUsers, totalOrders, todayOrders, ...status },
+    recentOrders: recentOrders.map(orderRow),
+    recentUsers: recentUsers.map((u) => userRow(u, selfId)),
+  };
+}
+
+router.get('/', async (req, res) => {
+  const { stats } = await dashboardData(req.user._id);
+  res.render('admin/dashboard', { title: 'Dashboard Admin', stats });
+});
+
+router.get('/api/dashboard', async (req, res) => {
+  res.json(await dashboardData(req.user._id));
+});
+
+/* -------------------------------- Users -------------------------------- */
+
+function parseUserForm(body, { isNew }) {
+  const data = {
+    name: String(body.name || '').trim(),
+    username: User.sanitizeUsername(body.username),
+    role: body.role === 'admin' ? 'admin' : 'user',
+    isActive: body.isActive === 'on',
+  };
+  const password = String(body.password || '');
+  let error = null;
+  if (data.name.length < 2) error = 'Nama minimal 2 karakter.';
+  else if (User.usernameError(data.username)) error = User.usernameError(data.username);
+  else if ((isNew || password) && password.length < 6) error = 'Password minimal 6 karakter.';
+  return { data, password, error };
+}
+
+router.get('/users', (req, res) => {
+  const role = ['user', 'admin'].includes(req.query.role) ? req.query.role : '';
+  res.render('admin/users/index', { title: 'Kelola Users', role });
+});
+
+router.get('/api/users', async (req, res) => {
+  const p = dtParams(
+    req.query,
+    { name: 'name', username: 'username', role: 'role', isActive: 'isActive', createdAt: 'createdAt', lastLoginAt: 'lastLoginAt' },
+    { createdAt: -1 }
+  );
+  const base = ['user', 'admin'].includes(req.query.role) ? { role: req.query.role } : {};
+  const filter = { ...base };
+  if (p.search) {
+    const re = new RegExp(escapeRegex(p.search), 'i');
+    filter.$or = [{ name: re }, { username: re }];
+  }
+
+  const [recordsTotal, recordsFiltered, users] = await Promise.all([
+    User.countDocuments(base),
+    User.countDocuments(filter),
+    User.find(filter).sort(p.sort).skip(p.start).limit(p.length),
+  ]);
+  res.json({ draw: p.draw, recordsTotal, recordsFiltered, data: users.map((u) => userRow(u, req.user._id)) });
+});
+
+router.get('/users/new', (req, res) => {
+  res.render('admin/users/form', { title: 'Tambah User', user: { role: 'user', isActive: true }, isNew: true });
+});
+
+router.post('/users', async (req, res) => {
+  const { data, password, error } = parseUserForm(req.body, { isNew: true });
+  const fail = (msg) => res.status(422).render('admin/users/form', { title: 'Tambah User', user: data, isNew: true, error: msg });
+
+  if (error) return fail(error);
+  if (await User.exists({ username: data.username })) return fail(`Username "${data.username}" sudah dipakai.`);
+
+  const user = await User.create({ ...data, password });
+  publishUser('created', user._id);
+  req.flash('success', `User ${data.name} berhasil ditambahkan.`);
+  res.redirect('/admin/users');
+});
+
+router.get('/users/:id/edit', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) throw notFound();
+  res.render('admin/users/form', { title: 'Edit User', user, isNew: false });
+});
+
+router.put('/users/:id', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) throw notFound();
+
+  const { data, password, error } = parseUserForm(req.body, { isNew: false });
+  const fail = (msg) =>
+    res.status(422).render('admin/users/form', { title: 'Edit User', user: { ...data, _id: user._id }, isNew: false, error: msg });
+
+  if (error) return fail(error);
+  const isSelf = user._id.equals(req.user._id);
+  if (isSelf && data.role !== 'admin') return fail('Anda tidak dapat menurunkan role akun Anda sendiri.');
+  if (isSelf && !data.isActive) return fail('Anda tidak dapat menonaktifkan akun Anda sendiri.');
+  if (await User.exists({ username: data.username, _id: { $ne: user._id } })) return fail(`Username "${data.username}" sudah dipakai user lain.`);
+
+  Object.assign(user, data);
+  if (password) user.password = password;
+  await user.save();
+  publishUser('updated', user._id);
+
+  req.flash('success', `Data ${user.name} berhasil diperbarui.`);
+  res.redirect('/admin/users');
+});
+
+router.patch('/users/:id/toggle', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) throw notFound();
+  if (user._id.equals(req.user._id)) {
+    return reply(req, res, { ok: false, message: 'Anda tidak dapat menonaktifkan akun Anda sendiri.', redirect: '/admin/users' });
+  }
+  user.isActive = !user.isActive;
+  await user.save();
+  publishUser('updated', user._id);
+  reply(req, res, { message: `${user.name} sekarang ${user.isActive ? 'aktif' : 'nonaktif'}.`, redirect: '/admin/users' });
+});
+
+router.delete('/users/:id', async (req, res) => {
+  const user = await User.findById(req.params.id);
+  if (!user) throw notFound();
+  if (user._id.equals(req.user._id)) {
+    return reply(req, res, { ok: false, message: 'Anda tidak dapat menghapus akun Anda sendiri.', redirect: '/admin/users' });
+  }
+  await Promise.all([user.deleteOne(), Order.deleteMany({ user: user._id })]);
+  publishUser('deleted', user._id);
+  publishOrder('bulk', null);
+  reply(req, res, { message: `User ${user.name} beserta order-nya berhasil dihapus.`, redirect: '/admin/users' });
+});
+
+/* -------------------------------- Orders ------------------------------- */
+
+router.get('/orders', (req, res) => {
+  const status = Order.STATUSES.includes(req.query.status) ? req.query.status : '';
+  res.render('admin/orders/index', { title: 'Kelola Order', status });
+});
+
+router.get('/api/orders', async (req, res) => {
+  const p = dtParams(req.query, { createdAt: 'createdAt', link: 'link', status: 'status', clicks: 'clicks' }, { createdAt: -1 });
+  const base = Order.STATUSES.includes(req.query.status) ? { status: req.query.status } : {};
+  const filter = { ...base };
+  // Jika yang dicari berupa link berisi code=, cari berdasarkan code-nya saja
+  const code = codeFromSearch(req.query.q);
+  if (code) {
+    filter.code = new RegExp(escapeRegex(code), 'i');
+  } else if (p.search) {
+    const re = new RegExp(escapeRegex(p.search), 'i');
+    const userIds = await User.find({ $or: [{ name: re }, { username: re }] }).distinct('_id');
+    filter.$or = [{ link: re }, { code: re }, { user: { $in: userIds } }];
+  }
+
+  const [recordsTotal, recordsFiltered, orders] = await Promise.all([
+    Order.countDocuments(base),
+    Order.countDocuments(filter),
+    Order.find(filter).sort(p.sort).skip(p.start).limit(p.length).populate('user', 'name username'),
+  ]);
+  res.json({ draw: p.draw, recordsTotal, recordsFiltered, data: orders.map(orderRow) });
+});
+
+// Dipanggil (fetch) saat admin menekan "Go to link"; link-nya dibuka langsung oleh browser
+router.post('/orders/:id/click', async (req, res) => {
+  const result = await Order.registerClick(req.params.id);
+  if (!result) return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+  const { order, counted } = result;
+  if (counted) publishOrder('updated', order);
+  res.json({ ok: true, counted, order: orderPayload(order) });
+});
+
+router.patch('/orders/:id/status', async (req, res) => {
+  const back = safeRedirect(req.body.redirect, '/admin/orders');
+  if (!Order.STATUSES.includes(req.body.status)) {
+    return reply(req, res, { ok: false, status: 422, message: 'Status tidak valid.', redirect: back });
+  }
+  const order = await Order.findByIdAndUpdate(req.params.id, { status: req.body.status }, { returnDocument: 'after' });
+  if (!order) throw notFound();
+  publishOrder('updated', order);
+  reply(req, res, { message: 'Status order diperbarui.', redirect: back, data: { order: orderPayload(order) } });
+});
+
+router.delete('/orders/:id', async (req, res) => {
+  const back = safeRedirect(req.body.redirect, '/admin/orders');
+  const order = await Order.findByIdAndDelete(req.params.id);
+  if (!order) throw notFound();
+  publishOrder('deleted', order);
+  reply(req, res, { message: 'Order berhasil dihapus.', redirect: back });
+});
+
+module.exports = router;

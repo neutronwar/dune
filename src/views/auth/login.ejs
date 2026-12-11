@@ -1,0 +1,20 @@
+<%- include('../partials/head') %>
+<div class="auth-wrap">
+  <div class="card auth-card">
+    <div class="brand brand-lg">Dune<span>Event</span></div>
+    <h1>Masuk</h1>
+    <p class="muted">Masuk untuk mengelola dan mengikuti event.</p>
+    <%- include('../partials/flash') %>
+    <form method="post" action="/login" class="form">
+      <label>Username
+        <input type="text" name="username" value="<%= values.username || '' %>" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" data-username autofocus>
+      </label>
+      <label>Password
+        <input type="password" name="password" required autocomplete="current-password">
+      </label>
+      <button class="btn btn-primary btn-block">Masuk</button>
+    </form>
+    <p class="muted center">Belum punya akun? <a href="/register">Daftar</a></p>
+  </div>
+</div>
+<%- include('../partials/foot') %>

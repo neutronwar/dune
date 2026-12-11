@@ -1,0 +1,33 @@
+<%- include('../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <h1>Dashboard <span class="live" data-live>Live</span></h1>
+    <p class="muted">Ringkasan sistem DuneEvent</p>
+  </div>
+  <a href="/admin/orders?status=pending" class="btn btn-primary"><span>Proses order menunggu (<span data-stat="pending"><%= stats.pending %></span>)</span></a>
+</div>
+
+<section class="stats">
+  <div class="stat"><span class="stat-label">Total user</span><span class="stat-value" data-stat="totalUsers"><%= stats.totalUsers %></span><span class="stat-sub"><span data-stat="totalAdmins"><%= stats.totalAdmins %></span> admin · <span data-stat="inactiveUsers"><%= stats.inactiveUsers %></span> nonaktif</span></div>
+  <div class="stat"><span class="stat-label">Total order</span><span class="stat-value" data-stat="totalOrders"><%= stats.totalOrders %></span><span class="stat-sub"><span data-stat="todayOrders"><%= stats.todayOrders %></span> hari ini</span></div>
+  <a class="stat stat-link" href="/admin/orders?status=pending"><span class="stat-label">Menunggu</span><span class="stat-value" data-stat="pending"><%= stats.pending %></span><span class="stat-sub">perlu diproses</span></a>
+  <a class="stat stat-link" href="/admin/orders?status=processing"><span class="stat-label">Diproses</span><span class="stat-value" data-stat="processing"><%= stats.processing %></span><span class="stat-sub">sedang berjalan</span></a>
+  <a class="stat stat-link" href="/admin/orders?status=completed"><span class="stat-label">Selesai</span><span class="stat-value" data-stat="completed"><%= stats.completed %></span><span class="stat-sub"><span data-stat="cancelled"><%= stats.cancelled %></span> dibatalkan</span></a>
+</section>
+
+<div class="grid-2 grid-wide-left">
+  <section class="card table-card">
+    <div class="card-head"><h2>Order terbaru</h2><a href="/admin/orders">Lihat semua</a></div>
+    <table class="table" data-table="dash-orders">
+      <thead><tr><th>User</th><th>Link</th><th>Progres</th><th>Status</th></tr></thead>
+    </table>
+  </section>
+
+  <section class="card table-card">
+    <div class="card-head"><h2>User terbaru</h2><a href="/admin/users">Lihat semua</a></div>
+    <table class="table" data-table="dash-users">
+      <thead><tr><th>Nama</th><th>Role</th><th>Bergabung</th></tr></thead>
+    </table>
+  </section>
+</div>
+<%- include('../partials/admin-end') %>
