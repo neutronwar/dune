@@ -29,7 +29,9 @@ const row = (s, req) => ({
   name: s.name,
   apiUrl: s.apiUrl,
   keyHint: Server.keyHint(s.apiKey),
-  webhookUrl: s.webhookToken ? `${publicBase(req)}/webhook/${s.webhookToken}` : null,
+  appId: s.appId || '',
+  // Satu URL untuk semua server; server ditentukan dari "appId" di body
+  webhookUrl: `${publicBase(req)}/webhook`,
   autoDispatch: s.autoDispatch !== false,
   webhookLocal: isLocalUrl(publicBase(req)),
   createdAt: s.createdAt,
@@ -46,12 +48,15 @@ async function findServer(id, { withKey = false } = {}) {
 function parseForm(body, { isNew }) {
   const data = {
     name: String(body.name || '').trim().slice(0, 100),
+    appId: String(body.appId || '').trim(),
     apiUrl: Server.normalizeUrl(body.apiUrl),
     autoDispatch: body.autoDispatch === 'on' || body.autoDispatch === 'true',
   };
   const apiKey = String(body.apiKey || '').trim();
   let error = null;
   if (data.name.length < 2) error = 'Nama server minimal 2 karakter.';
+  else if (!data.appId) error = 'App ID wajib diisi, mis. dune-798e34 (sama dengan "appId" yang dikirim server di webhook).';
+  else if (!Server.APP_ID_RE.test(data.appId)) error = 'App ID hanya boleh huruf, angka, titik, titik dua, garis bawah, dan strip (2–100 karakter), mis. dune-798e34.';
   else if (!data.apiUrl) error = 'URL API tidak valid. Contoh: http://1.2.3.4:8000';
   else if (isNew && !apiKey) error = 'API key wajib diisi.';
   else if (apiKey.length > 500) error = 'API key terlalu panjang.';
@@ -105,9 +110,17 @@ router.get('/api/list', async (req, res) => {
   });
 });
 
+// App ID harus unik antar server
+async function appIdTaken(appId, exceptId = null) {
+  const other = await Server.findOne({ appId, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).select('name');
+  return other ? `App ID "${appId}" sudah dipakai server ${other.name}.` : null;
+}
+
 router.post('/', async (req, res) => {
   const { data, error } = parseForm(req.body, { isNew: true });
   if (error) return res.status(422).json({ ok: false, error });
+  const taken = await appIdTaken(data.appId);
+  if (taken) return res.status(422).json({ ok: false, error: taken });
   const server = await Server.create({ ...data, createdBy: req.user._id });
   const t = await testMessage(server);
   dispatcher.kick();
@@ -118,6 +131,8 @@ router.put('/:id', async (req, res) => {
   const server = await findServer(req.params.id, { withKey: true });
   const { data, error } = parseForm(req.body, { isNew: false });
   if (error) return res.status(422).json({ ok: false, error });
+  const taken = await appIdTaken(data.appId, server._id);
+  if (taken) return res.status(422).json({ ok: false, error: taken });
   Object.assign(server, data);
   await server.save();
   const t = await testMessage(server);
@@ -140,14 +155,6 @@ router.get('/:id', async (req, res) => {
 
 /* ------------------------------- Webhook ------------------------------- */
 
-// Ganti token: link webhook lama langsung tidak berlaku
-router.post('/:id/webhook/regenerate', async (req, res) => {
-  const server = await findServer(req.params.id);
-  server.webhookToken = Server.newWebhookToken();
-  await server.save();
-  res.json({ ok: true, message: 'Link webhook baru dibuat. Perbarui link di server pengirim.', webhookUrl: row(server, req).webhookUrl });
-});
-
 // Event webhook terbaru + ringkasan 24 jam terakhir
 router.get('/:id/api/webhook-events', async (req, res) => {
   const server = await findServer(req.params.id);
@@ -164,7 +171,6 @@ router.get('/:id/api/webhook-events', async (req, res) => {
           _id: { $ifNull: ['$source.ip', ''] },
           count: { $sum: 1 },
           lastAt: { $max: '$createdAt' },
-          matchesServer: { $last: '$source.matchesServer' },
           country: { $last: '$source.country' },
           userAgent: { $last: '$source.userAgent' },
         },
@@ -177,7 +183,7 @@ router.get('/:id/api/webhook-events', async (req, res) => {
   res.json({
     last24h: Object.fromEntries(byResult.map((r) => [r._id, r.count])),
     lastAt: last ? last.createdAt : null,
-    sources: sources.map((s) => ({ ip: s._id, count: s.count, lastAt: s.lastAt, matchesServer: s.matchesServer ?? null, country: s.country || '', userAgent: s.userAgent || '' })),
+    sources: sources.map((s) => ({ ip: s._id, count: s.count, lastAt: s.lastAt, country: s.country || '', userAgent: s.userAgent || '' })),
     data: events.map((e) => ({
       id: String(e._id),
       at: e.createdAt,

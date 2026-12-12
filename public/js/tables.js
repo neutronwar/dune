@@ -346,10 +346,6 @@
       failed: ['Game gagal', 'badge-danger'],
       ignored: ['Diabaikan', 'badge-off'],
     };
-    const MATCH = {
-      true: '<span class="badge badge-ok" title="IP pengirim sama dengan host di URL API server">✓ server</span>',
-      false: '<span class="badge badge-warn" title="IP pengirim berbeda dengan host di URL API server">⚠ IP lain</span>',
-    };
     const resultBadge = (e) => {
       const [label, cls] = RESULT[e.result] || [e.result, 'badge-off'];
       const extra = e.resultCode ? ` <small class="muted">${esc(e.message || `code ${e.resultCode}`)}</small>`
@@ -358,7 +354,7 @@
     };
     const sourceHtml = (s) => {
       if (!s || !s.ip) return '<span class="muted">–</span>';
-      return `<div class="source-cell"><span class="code-text">${esc(s.ip)}</span>${s.country ? ` <small class="muted">${esc(s.country)}</small>` : ''} ${MATCH[String(s.matchesServer)] || ''}${s.userAgent ? `<small class="muted source-ua" title="${esc(s.userAgent)}">${esc(s.userAgent)}</small>` : ''}</div>`;
+      return `<div class="source-cell"><span class="code-text">${esc(s.ip)}</span>${s.country ? ` <small class="muted">${esc(s.country)}</small>` : ''} ${s.userAgent ? `<small class="muted source-ua" title="${esc(s.userAgent)}">${esc(s.userAgent)}</small>` : ''}</div>`;
     };
     const updateCounts = (counts = {}) =>
       document.querySelectorAll('[data-wh-count]').forEach((el) => {
@@ -444,7 +440,7 @@
             ])}
             ${d.text ? `<div class="data-sub"><h3>Pesan</h3><pre class="json-raw">${esc(d.text)}</pre></div>` : ''}
             <div class="data-sub"><h3>Asal request</h3>${kv([
-              ['IP pengirim', s.ip ? `<span class="code-text">${esc(s.ip)}</span> ${MATCH[String(s.matchesServer)] || ''}` : '–'],
+              ['IP pengirim', s.ip ? `<span class="code-text">${esc(s.ip)}</span>` : '–'],
               ['Negara', esc(s.country)],
               ['User-Agent', esc(s.userAgent)],
               ['CF-Connecting-IP', esc(s.cfIp)],

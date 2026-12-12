@@ -10,7 +10,9 @@ const serverSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 100 },
     apiUrl: { type: String, required: true, trim: true, maxlength: 500 },
     apiKey: { type: String, required: true, maxlength: 500, select: false },
-    // Token rahasia di link webhook (/webhook/<token>): server mengirim hasil game ke link ini
+    // ID aplikasi di body webhook ("appId": "dune-798e34"): menentukan server pengirim hasil game (POST /webhook)
+    appId: { type: String, trim: true, maxlength: 100, unique: true, sparse: true },
+    // Token link webhook lama (/webhook/<token>): masih diterima untuk kiriman tanpa appId
     webhookToken: { type: String, default: newWebhookToken, unique: true, sparse: true },
     // Terima order otomatis (POST /api/link) dari antrean order
     autoDispatch: { type: Boolean, default: true },
@@ -38,6 +40,7 @@ serverSchema.statics.normalizeUrl = function normalizeUrl(input) {
 };
 
 serverSchema.statics.newWebhookToken = newWebhookToken;
+serverSchema.statics.APP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{1,99}$/;
 
 // Petunjuk API key untuk tampilan, mis. "••••a1b2"
 serverSchema.statics.keyHint = (key) => (key ? `••••${String(key).slice(-4)}` : '');

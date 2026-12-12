@@ -3,7 +3,7 @@
   <div>
     <a href="/admin/server" class="back">← Semua server</a>
     <h1><%= server.name %></h1>
-    <p class="muted"><span class="code-text"><%= server.apiUrl %></span> · API key <%= server.keyHint %></p>
+    <p class="muted"><span class="code-text"><%= server.apiUrl %></span> · App ID <span class="code-text"><%= server.appId || '–' %></span> · API key <%= server.keyHint %></p>
   </div>
   <button type="button" class="btn" data-reload-all>↻ Muat ulang</button>
 </div>
@@ -15,12 +15,18 @@
       <span class="muted small"><span data-webhook-meta></span> · <a href="/admin/webhooks?server=<%= server.id %>">Lihat semua history</a></span>
     </div>
     <p class="muted small webhook-help">
-      Pasang link ini di server sebagai webhook hasil game. Setiap event <code>game_result</code> dengan <code>code</code> 0
+      Pasang URL ini di server sebagai webhook hasil game, dengan <code>"appId": "<%= server.appId || 'APP_ID' %>"</code> di body JSON.
+      Server ditentukan dari <code>appId</code>, dari mana pun request dikirim. Setiap event <code>game_result</code> dengan <code>code</code> 0
       menambah progres <strong>+1</strong> pada order yang code-nya sama dengan <code>urlCode</code>. Event yang dikirim ulang hanya dihitung sekali.
     </p>
+    <% if (!server.appId) { %>
+      <div class="alert alert-error webhook-warn">
+        <strong>App ID belum diisi.</strong> Isi App ID server ini di menu Server (Edit) agar hasil game bisa dikenali.
+      </div>
+    <% } %>
     <% if (server.webhookLocal) { %>
       <div class="alert alert-error webhook-warn">
-        <strong>Link ini tidak bisa dijangkau server game.</strong> Alamatnya lokal (<%= server.webhookUrl.split('/webhook/')[0] %>),
+        <strong>Link ini tidak bisa dijangkau server game.</strong> Alamatnya lokal (<%= server.webhookUrl.replace(/\/webhook$/, '') %>),
         jadi kiriman dari server di internet tidak akan sampai. Jalankan aplikasi di alamat publik (VPS/domain, atau tunnel seperti
         Cloudflare Tunnel/ngrok), isi <code>APP_URL</code> di <code>.env</code> dengan alamat itu, lalu restart aplikasi.
       </div>
@@ -28,8 +34,8 @@
     <div class="copy-field">
       <input type="text" readonly value="<%= server.webhookUrl %>" data-webhook-url aria-label="Link webhook">
       <button type="button" class="btn" data-copy-webhook>Salin</button>
-      <button type="button" class="btn btn-danger" data-regen-webhook>Buat link baru</button>
     </div>
+    <pre class="json-raw webhook-example">{ "appId": "<%= server.appId || 'APP_ID' %>", "event": "game_result", "urlCode": "42310_46jsxy", "iggId": 2185774002, "code": 0, "message": "OK", "gems": 1010, "time": "2026-12-12T10:00:00Z" }</pre>
     <div class="chips webhook-stats" data-webhook-stats></div>
     <div class="chips webhook-stats" data-webhook-sources></div>
     <div data-webhook-events><p class="muted">Memuat…</p></div>

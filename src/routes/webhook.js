@@ -1,12 +1,13 @@
-// Link webhook per server (menu Server): POST /webhook/<token>
+// Webhook hasil game (menu Server): POST /webhook
 // Server mengirim hasil game, mis.
-//   { "event": "game_result", "urlCode": "42310_46jsxy", "iggId": 2185774002, "code": 0, "message": "OK", "gems": 1010, "time": "..." }
+//   { "appId": "dune-798e34", "event": "game_result", "urlCode": "42310_46jsxy", "iggId": 2185774002, "code": 0, "message": "OK", "gems": 1010, "time": "..." }
+// Server pengirim ditentukan dari "appId" (diisi di form server). Asal request (IP) tidak diverifikasi, hanya dicatat.
+// Link lama POST /webhook/<token> tetap diterima; jika body berisi appId, appId yang dipakai.
 // Event game_result yang berhasil (code 0) menambah progres +1 pada order yang code-nya sama dengan urlCode
 // (logika sama dengan klik "Go to link": order jadi Diproses, lalu Selesai saat mencapai target).
 // Event yang dikirim ulang (server, event, iggId, urlCode, time sama) hanya dihitung sekali.
-// Tanpa session/login: keamanan dari token rahasia di link. Balasan selalu JSON.
+// Tanpa session/login. Balasan selalu JSON.
 const crypto = require('crypto');
-const dns = require('dns').promises;
 const net = require('net');
 const express = require('express');
 const Server = require('../models/Server');
@@ -38,50 +39,35 @@ function clientIp(req) {
   return cleanIp(req.ip || req.socket.remoteAddress);
 }
 
-// Alamat IP host di URL API server (cache 5 menit) untuk dicocokkan dengan IP pengirim
-const hostCache = new Map();
-async function serverAddresses(apiUrl) {
-  let host;
-  try { host = new URL(apiUrl).hostname.replace(/^\[|\]$/g, ''); } catch { return null; }
-  if (net.isIP(host)) return [cleanIp(host)];
-  const hit = hostCache.get(host);
-  if (hit && hit.until > Date.now()) return hit.addrs;
-  const addrs = await dns.lookup(host, { all: true }).then((r) => r.map((a) => cleanIp(a.address))).catch(() => null);
-  hostCache.set(host, { addrs, until: Date.now() + 5 * 60 * 1000 });
-  return addrs;
-}
-
-const LOOPBACK = new Set(['127.0.0.1', '::1']);
-async function sourceOf(req, server) {
-  const ip = clientIp(req);
-  const addrs = await serverAddresses(server.apiUrl);
-  let matchesServer = null;
-  if (addrs && addrs.length && ip) {
-    matchesServer = addrs.includes(ip) || (LOOPBACK.has(ip) && addrs.some((a) => LOOPBACK.has(a)));
-  }
+// Asal request, hanya untuk info di History Webhook (tidak diverifikasi)
+function sourceOf(req) {
   return {
-    ip,
+    ip: clientIp(req),
     remoteAddress: cleanIp(req.socket.remoteAddress),
     forwardedFor: header(req, 'x-forwarded-for'),
     cfIp: cleanIp(req.get('cf-connecting-ip')),
     country: header(req, 'cf-ipcountry', 10),
     userAgent: header(req, 'user-agent'),
-    matchesServer,
   };
 }
 
+// Server pengirim: dari "appId" di body (atau ?appId= di URL), jika tidak ada dari token link lama
 async function findServer(req, res) {
+  const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+  const appId = str((b && b.appId) ?? req.query.appId, 100);
   const token = String(req.params.token || '');
-  const server = TOKEN_RE.test(token) ? await Server.findOne({ webhookToken: token }) : null;
+  let server = null;
+  if (appId) server = await Server.findOne({ appId });
+  else if (TOKEN_RE.test(token)) server = await Server.findOne({ webhookToken: token });
   if (!server) {
-    // Token lama (server dihapus / link diganti): tampilkan ujung token dan isi event agar ketahuan link mana
-    // yang basi dan hasil game apa yang tidak terhitung
-    const hint = token ? `…${token.slice(-6)}` : '-';
-    const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+    const who = appId ? `appId tidak dikenal "${appId}"` : token ? `token tidak dikenal …${token.slice(-6)}` : 'tanpa appId';
     const what = b ? ` ${str(b.event, 100) || '-'} ${str(b.urlCode, 200)}`.trimEnd() : '';
     const lost = b && str(b.event, 100) === 'game_result' && str(b.urlCode, 200) ? ' (hasil game ini TIDAK dihitung)' : '';
-    log(`ditolak 404 (token tidak dikenal ${hint}) ${req.method}${what} dari ${clientIp(req)}${lost}`);
-    res.status(404).json({ ok: false, error: 'Link webhook tidak valid.' });
+    log(`ditolak 404 (${who}) ${req.method}${what} dari ${clientIp(req)}${lost}`);
+    res.status(404).json({
+      ok: false,
+      error: appId ? `appId "${appId}" tidak terdaftar. Samakan dengan App ID di menu Server.` : 'appId wajib diisi, mis. {"appId": "dune-798e34", ...}.',
+    });
   }
   return server;
 }
@@ -135,13 +121,15 @@ const jsonBody = (req, res, next) =>
     next();
   });
 
-// Cek link dari browser / server: GET /webhook/<token>
-router.get('/:token', async (req, res) => {
+// Cek dari browser / server: GET /webhook?appId=dune-798e34 (atau link lama GET /webhook/<token>)
+async function check(req, res) {
   const server = await findServer(req, res);
-  if (server) res.json({ ok: true, server: server.name, message: 'Link webhook aktif. Kirim hasil game dengan POST JSON ke link ini.' });
-});
+  if (server) res.json({ ok: true, server: server.name, message: 'Webhook aktif. Kirim hasil game dengan POST JSON ke /webhook berisi appId server ini.' });
+}
+router.get('/', check);
+router.get('/:token', check);
 
-router.post('/:token', jsonBody, async (req, res) => {
+async function receive(req, res) {
   const server = await findServer(req, res);
   if (!server) return;
   const b = req.body;
@@ -173,7 +161,7 @@ router.post('/:token', jsonBody, async (req, res) => {
       eventTime: dateOrNull(b.time),
       payload: JSON.stringify(b).slice(0, 20000),
       dedupeKey,
-      source: await sourceOf(req, server),
+      source: sourceOf(req),
     });
   } catch (err) {
     if (err.code === 11000) {
@@ -199,6 +187,8 @@ router.post('/:token', jsonBody, async (req, res) => {
     result,
     order: order ? { id: String(order._id), code: order.code, clicks: order.clicks, target: order.target, status: order.status } : null,
   });
-});
+}
+router.post('/', jsonBody, receive);
+router.post('/:token', jsonBody, receive);
 
 module.exports = router;

@@ -18,6 +18,10 @@
     <label>Nama server
       <input type="text" name="name" maxlength="100" required placeholder="mis. Server Farm 1">
     </label>
+    <label>App ID
+      <input type="text" name="appId" maxlength="100" required placeholder="dune-798e34" autocomplete="off" spellcheck="false">
+      <small class="muted field-hint">Sama dengan <code>"appId"</code> yang dikirim server di webhook hasil game. Harus unik per server.</small>
+    </label>
     <label>URL API
       <input type="text" name="apiUrl" maxlength="500" required placeholder="http://1.2.3.4:8000" inputmode="url" autocomplete="off">
       <small class="muted field-hint">Alamat dasar tanpa /api, mis. http://1.2.3.4:8000. Endpoint yang dibaca: /api/status, /api/remaining, /api/jobs.</small>
@@ -41,7 +45,7 @@
     <tbody data-server-rows>
     <% servers.forEach((s) => { %>
       <tr data-id="<%= s.id %>">
-        <td data-label="Server"><a href="/admin/server/<%= s.id %>"><strong><%= s.name %></strong></a><br><small class="muted"><%= s.apiUrl %></small></td>
+        <td data-label="Server"><a href="/admin/server/<%= s.id %>"><strong><%= s.name %></strong></a><br><small class="muted"><%= s.apiUrl %></small><% if (s.appId) { %><br><small class="code-text"><%= s.appId %></small><% } %></td>
         <td data-label="Status"><span class="badge badge-off">Memeriksa…</span></td>
         <td data-label="Order" class="muted">–</td>
         <td data-label="Remaining" class="muted">–</td>

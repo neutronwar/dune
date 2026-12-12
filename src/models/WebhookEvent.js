@@ -44,7 +44,6 @@ const webhookEventSchema = new mongoose.Schema(
           cfIp: String, // header CF-Connecting-IP
           country: String, // header CF-IPCountry (jika lewat Cloudflare)
           userAgent: String,
-          matchesServer: { type: Boolean, default: null }, // IP sama dengan host di URL API server? null = tidak bisa dicek
         },
         { _id: false }
       ),

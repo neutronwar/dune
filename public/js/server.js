@@ -214,7 +214,8 @@
         return h('tr', { 'data-id': s.id },
           h('td', { 'data-label': 'Server' },
             h('a', { href: `/admin/server/${s.id}` }, h('strong', { text: s.name })), h('br'),
-            h('small', { class: 'muted', text: s.apiUrl })),
+            h('small', { class: 'muted', text: s.apiUrl }),
+            s.appId ? [h('br'), h('small', { class: 'code-text', text: s.appId })] : [h('br'), h('small', { class: 'error-text', text: 'App ID belum diisi' })]),
           h('td', { 'data-label': 'Status' }, statusCell(c)),
           h('td', { 'data-label': 'Order' }, c ? orderCell(s) : h('span', { class: 'muted', text: '–' })),
           h('td', { 'data-label': 'Remaining' }, c && c.ok
@@ -225,7 +226,7 @@
           h('td', { 'data-label': 'Info status' }, c && c.ok ? chips(c.status) : h('span', { class: 'muted', text: '–' })),
           h('td', { class: 'actions' },
             h('a', { href: `/admin/server/${s.id}`, class: 'btn btn-sm', text: 'Detail' }),
-            s.webhookUrl ? h('button', { type: 'button', class: 'btn btn-sm', text: 'Salin webhook', title: s.webhookUrl, onclick: async () => {
+            s.webhookUrl ? h('button', { type: 'button', class: 'btn btn-sm', text: 'Salin webhook', title: `${s.webhookUrl}\nappId: ${s.appId || '(belum diisi)'}`, onclick: async () => {
               await copyText(s.webhookUrl);
               if (s.webhookLocal) toast('Link memakai alamat lokal, server game tidak bisa menjangkaunya. Isi APP_URL dengan alamat publik aplikasi.', 'error');
             } }) : null,
@@ -265,6 +266,7 @@
       formError.hidden = true;
       dialog.querySelector('[data-server-form-title]').textContent = editing ? `Edit ${editing.name}` : 'Tambah server';
       form.elements.name.value = editing ? editing.name : '';
+      form.elements.appId.value = editing ? editing.appId || '' : '';
       form.elements.apiUrl.value = editing ? editing.apiUrl : '';
       form.elements.autoDispatch.checked = editing ? editing.autoDispatch !== false : true;
       const key = form.elements.apiKey;
@@ -277,7 +279,7 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = form.querySelector('[data-server-submit]');
-      const body = { name: form.elements.name.value, apiUrl: form.elements.apiUrl.value, apiKey: form.elements.apiKey.value, autoDispatch: form.elements.autoDispatch.checked ? 'on' : '' };
+      const body = { name: form.elements.name.value, appId: form.elements.appId.value, apiUrl: form.elements.apiUrl.value, apiKey: form.elements.apiKey.value, autoDispatch: form.elements.autoDispatch.checked ? 'on' : '' };
       btn.disabled = true;
       btn.textContent = 'Menyimpan & menguji…';
       formError.hidden = true;
@@ -381,11 +383,7 @@
     const whUrl = wh.querySelector('[data-webhook-url]');
     const timeShort = (d) => new Date(d).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-    // Asal request: IP + tanda cocok/tidak dengan host server; detail header di tooltip
-    const MATCH = {
-      true: ['✓ server', 'badge-ok', 'IP pengirim sama dengan host di URL API server ini'],
-      false: ['⚠ IP lain', 'badge-warn', 'IP pengirim berbeda dengan host di URL API server ini: pastikan memang dari server Anda'],
-    };
+    // Asal request (hanya info, tidak diverifikasi): IP; detail header di tooltip
     const sourceTitle = (s) => [
       s.userAgent && `User-Agent: ${s.userAgent}`,
       s.country && `Negara: ${s.country}`,
@@ -393,15 +391,10 @@
       s.forwardedFor && `X-Forwarded-For: ${s.forwardedFor}`,
       s.remoteAddress && s.remoteAddress !== s.ip && `Koneksi dari: ${s.remoteAddress}`,
     ].filter(Boolean).join('\n');
-    const matchBadge = (m) => {
-      const b = MATCH[String(m)];
-      return b ? h('span', { class: `badge ${b[1]}`, text: b[0], title: b[2] }) : null;
-    };
     function sourceCell(s) {
       if (!s || !s.ip) return h('span', { class: 'muted', text: '–' });
       return h('div', { class: 'source-cell', title: sourceTitle(s) },
         h('span', { class: 'code-text', text: s.ip }), s.country ? h('small', { class: 'muted', text: ` ${s.country}` }) : null, ' ',
-        matchBadge(s.matchesServer),
         s.userAgent ? h('small', { class: 'muted source-ua', text: s.userAgent }) : null);
     }
     function renderSources(list) {
@@ -409,8 +402,7 @@
       box.replaceChildren(...(list.length ? [h('span', { class: 'muted small', text: 'Sumber 24 jam:' }), ...list.map((s) =>
         h('span', { class: 'chip', title: sourceTitle(s) || '' },
           h('b', { class: 'code-text', text: s.ip || '(tanpa IP)' }),
-          h('span', { class: 'muted', text: ` · ${s.count.toLocaleString('id-ID')} event` }),
-          s.matchesServer === false ? h('span', { class: 'chip-warn', text: ' ⚠' }) : null))] : []));
+          h('span', { class: 'muted', text: ` · ${s.count.toLocaleString('id-ID')} event` })))] : []));
     }
 
     async function loadWebhook() {
@@ -423,7 +415,7 @@
         renderSources(r.sources);
         wh.querySelector('[data-webhook-meta]').textContent = r.lastAt ? `event terakhir ${timeShort(r.lastAt)}` : 'belum ada event';
         if (!r.data.length) {
-          box.replaceChildren(h('p', { class: 'muted', text: 'Belum ada event masuk. Setelah link dipasang di server, hasil game akan tampil di sini.' }));
+          box.replaceChildren(h('p', { class: 'muted', text: 'Belum ada event masuk. Setelah URL webhook dan appId dipasang di server, hasil game akan tampil di sini.' }));
           return;
         }
         box.replaceChildren(h('div', { class: 'data-table-wrap' }, h('table', { class: 'table data-table' },
@@ -448,21 +440,6 @@
 
     wh.querySelector('[data-copy-webhook]').addEventListener('click', () => copyText(whUrl.value));
     whUrl.addEventListener('focus', () => whUrl.select());
-    wh.querySelector('[data-regen-webhook]').addEventListener('click', async (e) => {
-      const ok = await confirmUI({
-        title: 'Buat link webhook baru?',
-        message: 'Link lama langsung tidak berlaku. Server yang masih memakai link lama tidak bisa mengirim hasil game sampai linknya diperbarui.',
-        tone: 'danger',
-        okText: 'Buat link baru',
-      });
-      if (!ok) return;
-      e.target.disabled = true;
-      try {
-        const r = await api('POST', `/admin/server/${detail.dataset.serverId}/webhook/regenerate`);
-        whUrl.value = r.webhookUrl;
-        toast(r.message);
-      } catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
-    });
 
     const loadStatus = () => load('status', `${base}/status`);
     const loadRemaining = () => load('remaining', remainingUrl());
