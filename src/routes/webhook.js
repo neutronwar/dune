@@ -74,7 +74,13 @@ async function findServer(req, res) {
   const token = String(req.params.token || '');
   const server = TOKEN_RE.test(token) ? await Server.findOne({ webhookToken: token }) : null;
   if (!server) {
-    log(`ditolak 404 (token tidak dikenal) ${req.method} dari ${clientIp(req)}`);
+    // Token lama (server dihapus / link diganti): tampilkan ujung token dan isi event agar ketahuan link mana
+    // yang basi dan hasil game apa yang tidak terhitung
+    const hint = token ? `…${token.slice(-6)}` : '-';
+    const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+    const what = b ? ` ${str(b.event, 100) || '-'} ${str(b.urlCode, 200)}`.trimEnd() : '';
+    const lost = b && str(b.event, 100) === 'game_result' && str(b.urlCode, 200) ? ' (hasil game ini TIDAK dihitung)' : '';
+    log(`ditolak 404 (token tidak dikenal ${hint}) ${req.method}${what} dari ${clientIp(req)}${lost}`);
     res.status(404).json({ ok: false, error: 'Link webhook tidak valid.' });
   }
   return server;

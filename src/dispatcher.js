@@ -43,6 +43,7 @@ function queueSet() {
 async function queue(orderId) {
   const order = await Order.findOneAndUpdate({ _id: orderId, status: { $in: ACTIVE } }, { $set: queueSet() }, { returnDocument: 'after' });
   if (order) {
+    log(`order ${order.code || order._id} diantrekan (${order.clicks || 0}/${order.target})`);
     notify(order);
     kick();
   }
@@ -88,6 +89,7 @@ async function reviewHeld(serversById) {
     if (!server) {
       // Server sudah dihapus: antrekan lagi ke server lain
       await requeue(order, 'Server tujuan dihapus.');
+      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id}: server tujuan dihapus (${order.clicks || 0}/${order.target}), kirim ke server lain`);
       continue;
     }
     if (order.dispatch.status === 'sending' || age < GRACE_MS) {
