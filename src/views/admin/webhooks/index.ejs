@@ -21,11 +21,11 @@
     <a href="/admin/webhooks?result=<%= key %>" data-wh-result="<%= key %>" class="<%= result === key ? 'active' : '' %>"><%= label %> <span class="tab-count" data-wh-count="<%= key %>"></span></a>
   <% }) %>
 </nav>
-<p class="muted small wh-hint">Angka di tab = jumlah 24 jam terakhir. Cari berdasarkan code (atau tempel link order), IGG ID, IP, atau teks pesan.</p>
+<p class="muted small wh-hint">Angka di tab = jumlah 24 jam terakhir. Cari berdasarkan code (atau tempel link order), IGG ID, IP, nama PC, atau teks pesan.</p>
 
 <div class="card table-card">
   <table class="table" data-table="admin-webhooks" data-server="<%= server %>" data-result="<%= result %>">
-    <thead><tr><th>Waktu</th><th>Server</th><th>Sumber</th><th>IGG ID</th><th>Code</th><th>Gems</th><th>Hasil</th><th>Progres</th><th class="actions-col"></th></tr></thead>
+    <thead><tr><th>Waktu</th><th>Server</th><th>Sumber</th><th>IGG ID</th><th>Code</th><th>Gems</th><th>Marks</th><th>Sisa main</th><th>Hasil</th><th>Progres</th><th class="actions-col"></th></tr></thead>
   </table>
 </div>
 

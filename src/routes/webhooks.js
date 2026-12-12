@@ -8,7 +8,7 @@ const { escapeRegex, notFound, codeFromSearch } = require('../utils/helpers');
 
 const router = express.Router();
 
-const SORTABLE = { createdAt: 'createdAt', iggId: 'iggId', urlCode: 'urlCode', gems: 'gems', result: 'result' };
+const SORTABLE = { createdAt: 'createdAt', iggId: 'iggId', urlCode: 'urlCode', gems: 'gems', marks: 'marks', playsLeft: 'playsLeft', result: 'result' };
 
 // Filter dari query: ?server=<id>&result=<hasil>
 function baseFilter(query) {
@@ -30,6 +30,12 @@ const row = (e) => ({
   message: e.message,
   text: e.text,
   gems: e.gems,
+  totalGems: e.totalGems,
+  marks: e.marks,
+  allMarks: e.allMarks,
+  playsLeft: e.playsLeft,
+  host: e.host,
+  appVersion: e.appVersion,
   result: e.result,
   progress: e.progress,
   source: e.source || null,
@@ -62,7 +68,7 @@ router.get('/api', async (req, res) => {
     filter.urlCode = code;
   } else if (q) {
     const re = new RegExp(escapeRegex(q), 'i');
-    filter.$or = [{ urlCode: re }, { iggId: re }, { 'source.ip': re }, { text: re }, { event: re }, { message: re }];
+    filter.$or = [{ urlCode: re }, { iggId: re }, { 'source.ip': re }, { host: re }, { text: re }, { event: re }, { message: re }];
   }
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);

@@ -397,6 +397,12 @@
         h('span', { class: 'code-text', text: s.ip }), s.country ? h('small', { class: 'muted', text: ` ${s.country}` }) : null, ' ',
         s.userAgent ? h('small', { class: 'muted source-ua', text: s.userAgent }) : null);
     }
+    // Nilai game ini + total akun, mis. "+120 (total 1.450)"
+    function gainCell(v, total) {
+      if (v == null && total == null) return '–';
+      const top = v == null ? '–' : `${v > 0 ? '+' : ''}${v.toLocaleString('id-ID')}`;
+      return h('span', {}, top, total == null ? null : h('small', { class: 'muted', text: ` (total ${total.toLocaleString('id-ID')})` }));
+    }
     function renderSources(list) {
       const box = wh.querySelector('[data-webhook-sources]');
       box.replaceChildren(...(list.length ? [h('span', { class: 'muted small', text: 'Sumber 24 jam:' }), ...list.map((s) =>
@@ -419,15 +425,18 @@
           return;
         }
         box.replaceChildren(h('div', { class: 'data-table-wrap' }, h('table', { class: 'table data-table' },
-          h('thead', {}, h('tr', {}, ['Waktu', 'Sumber', 'IGG ID', 'Code', 'Gems', 'Hasil', 'Progres'].map((t) => h('th', { text: t })))),
+          h('thead', {}, h('tr', {}, ['Waktu', 'Sumber', 'IGG ID', 'Code', 'Gems', 'Marks', 'Sisa main', 'Hasil', 'Progres'].map((t) => h('th', { text: t })))),
           h('tbody', {}, r.data.map((e) => {
             const [label, cls] = RESULT[e.result] || [e.result, 'badge-off'];
             return h('tr', { title: e.text || '' },
               h('td', { 'data-label': 'Waktu', class: 'nowrap', text: timeShort(e.eventTime || e.at) }),
-              h('td', { 'data-label': 'Sumber' }, sourceCell(e.source)),
+              h('td', { 'data-label': 'Sumber' }, sourceCell(e.source),
+                e.host || e.appVersion ? h('div', { class: 'muted small', title: 'PC · versi aplikasi', text: [e.host, e.appVersion ? `v${e.appVersion}` : ''].filter(Boolean).join(' · ') }) : null),
               h('td', { 'data-label': 'IGG ID', text: e.iggId || '–' }),
               h('td', { 'data-label': 'Code' }, h('span', { class: 'code-text', text: e.urlCode || '–' })),
-              h('td', { 'data-label': 'Gems', text: e.gems == null ? '–' : e.gems.toLocaleString('id-ID') }),
+              h('td', { 'data-label': 'Gems' }, gainCell(e.gems, e.totalGems)),
+              h('td', { 'data-label': 'Marks' }, gainCell(e.marks, e.allMarks)),
+              h('td', { 'data-label': 'Sisa main', text: e.playsLeft == null ? '–' : e.playsLeft.toLocaleString('id-ID') }),
               h('td', { 'data-label': 'Hasil' }, h('span', { class: `badge ${cls}`, text: label }),
                 e.resultCode ? h('small', { class: 'muted', text: ` ${e.message || `code ${e.resultCode}`}` }) : null,
                 e.result === 'ignored' && e.event ? h('small', { class: 'muted', text: ` ${e.event}` }) : null),

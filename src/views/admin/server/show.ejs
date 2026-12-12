@@ -35,7 +35,7 @@
       <input type="text" readonly value="<%= server.webhookUrl %>" data-webhook-url aria-label="Link webhook">
       <button type="button" class="btn" data-copy-webhook>Salin</button>
     </div>
-    <pre class="json-raw webhook-example">{ "appId": "<%= server.appId || 'APP_ID' %>", "event": "game_result", "urlCode": "42310_46jsxy", "iggId": 2185774002, "code": 0, "message": "OK", "gems": 1010, "time": "2026-12-12T10:00:00Z" }</pre>
+    <pre class="json-raw webhook-example">{ "event": "game_result", "appId": "<%= server.appId || 'APP_ID' %>", "host": "NAMA-PC", "appVersion": "2.2.1", "time": "2026-12-12T10:00:00Z", "iggId": 2185846002, "urlCode": "42310_46jsxy", "code": 0, "gems": 120, "marks": 3, "totalGems": 1450, "allMarks": 15, "playsLeft": 2 }</pre>
     <div class="chips webhook-stats" data-webhook-stats></div>
     <div class="chips webhook-stats" data-webhook-sources></div>
     <div data-webhook-events><p class="muted">Memuat…</p></div>

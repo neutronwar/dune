@@ -381,9 +381,18 @@
         : e.result === 'ignored' && e.event ? ` <small class="muted">${esc(e.event)}</small>` : '';
       return `<span class="badge ${cls}">${esc(label)}</span>${extra}`;
     };
-    const sourceHtml = (s) => {
-      if (!s || !s.ip) return '<span class="muted">–</span>';
-      return `<div class="source-cell"><span class="code-text">${esc(s.ip)}</span>${s.country ? ` <small class="muted">${esc(s.country)}</small>` : ''} ${s.userAgent ? `<small class="muted source-ua" title="${esc(s.userAgent)}">${esc(s.userAgent)}</small>` : ''}</div>`;
+    const num = (v) => (v == null ? '' : Number(v).toLocaleString('id-ID'));
+    // Nilai game ini + total akun di bawahnya, mis. "+120" / "total 1.450"
+    const gainHtml = (v, total) => {
+      if (v == null && total == null) return '<span class="muted">–</span>';
+      const top = v == null ? '–' : `${v > 0 ? '+' : ''}${num(v)}`;
+      return total == null ? top : html.stack(top, `total ${num(total)}`);
+    };
+    const sourceHtml = (s, e = {}) => {
+      const app = [e.host, e.appVersion ? `v${e.appVersion}` : ''].filter(Boolean).join(' · ');
+      const appHtml = app ? `<small class="muted" title="PC · versi aplikasi">${esc(app)}</small>` : '';
+      if (!s || !s.ip) return appHtml || '<span class="muted">–</span>';
+      return `<div class="source-cell"><span class="code-text">${esc(s.ip)}</span>${s.country ? ` <small class="muted">${esc(s.country)}</small>` : ''}${appHtml ? `<br>${appHtml}` : ''} ${s.userAgent ? `<small class="muted source-ua" title="${esc(s.userAgent)}">${esc(s.userAgent)}</small>` : ''}</div>`;
     };
     const updateCounts = (counts = {}) =>
       document.querySelectorAll('[data-wh-count]').forEach((el) => {
@@ -403,13 +412,15 @@
       columns: [
         { data: 'at', name: 'createdAt', className: 'nowrap', render: (d, t, e) => html.stack(fmtDate(e.eventTime || d), new Date(e.eventTime || d).toLocaleTimeString('id-ID')) },
         { data: 'server', orderable: false, render: (s) => (s ? `<a href="/admin/server/${esc(s.id)}">${esc(s.name)}</a>` : '<span class="muted">(dihapus)</span>') },
-        { data: 'source', orderable: false, render: sourceHtml },
+        { data: 'source', orderable: false, render: (s, t, e) => sourceHtml(s, e) },
         { data: 'iggId', name: 'iggId', render: (v) => (v ? `<span class="code-text">${esc(v)}</span>` : '<span class="muted">–</span>') },
         {
           data: 'urlCode', name: 'urlCode',
           render: (v) => (v ? `<a href="/admin/orders?q=${encodeURIComponent(v)}" class="code-text" title="Lihat order dengan code ini">${esc(v)}</a>` : '<span class="muted">–</span>'),
         },
-        { data: 'gems', name: 'gems', className: 'num', render: (v) => (v == null ? '–' : Number(v).toLocaleString('id-ID')) },
+        { data: 'gems', name: 'gems', className: 'num', render: (v, t, e) => gainHtml(v, e.totalGems) },
+        { data: 'marks', name: 'marks', className: 'num', render: (v, t, e) => gainHtml(v, e.allMarks) },
+        { data: 'playsLeft', name: 'playsLeft', className: 'num', render: (v) => (v == null ? '<span class="muted">–</span>' : num(v)) },
         { data: 'result', name: 'result', render: (r, t, e) => resultBadge(e) },
         { data: 'progress', orderable: false, render: (v) => esc(v || '–') },
         { data: null, orderable: false, className: 'actions dt-right', render: (d, t, e) => `<button type="button" class="btn btn-sm" data-wh-detail-btn="${esc(e.id)}">Detail</button>` },
@@ -465,7 +476,13 @@
               ['Progres saat itu', esc(d.progress)],
               ['IGG ID', esc(d.iggId)],
               ['Code', esc(d.urlCode)],
-              ['Gems', d.gems == null ? '' : esc(Number(d.gems).toLocaleString('id-ID'))],
+              ['Gems', esc(num(d.gems))],
+              ['Total gems', esc(num(d.totalGems))],
+              ['Marks', esc(num(d.marks))],
+              ['Total marks', esc(num(d.allMarks))],
+              ['Sisa main', esc(num(d.playsLeft))],
+              ['PC (host)', esc(d.host)],
+              ['Versi aplikasi', esc(d.appVersion)],
             ])}
             ${d.text ? `<div class="data-sub"><h3>Pesan</h3><pre class="json-raw">${esc(d.text)}</pre></div>` : ''}
             <div class="data-sub"><h3>Asal request</h3>${kv([

@@ -27,7 +27,13 @@ const webhookEventSchema = new mongoose.Schema(
     resultCode: { type: Number, default: null }, // field "code" dari payload (0 = OK)
     message: { type: String, default: '', maxlength: 300 },
     text: { type: String, default: '', maxlength: 1000 },
-    gems: { type: Number, default: null },
+    gems: { type: Number, default: null }, // gems yang didapat di game ini
+    totalGems: { type: Number, default: null }, // total gems akun setelah game ini
+    marks: { type: Number, default: null }, // marks yang didapat di game ini
+    allMarks: { type: Number, default: null }, // total marks akun
+    playsLeft: { type: Number, default: null }, // sisa kesempatan main
+    host: { type: String, default: '', maxlength: 100 }, // nama PC pengirim
+    appVersion: { type: String, default: '', maxlength: 50 }, // versi aplikasi pengirim
     eventTime: { type: Date, default: null },
     payload: { type: String, default: '', maxlength: 20000 }, // JSON mentah
     dedupeKey: { type: String, required: true, unique: true },

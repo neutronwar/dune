@@ -1,6 +1,9 @@
 // Webhook hasil game (menu Server): POST /webhook
 // Server mengirim hasil game, mis.
-//   { "appId": "dune-798e34", "event": "game_result", "urlCode": "42310_46jsxy", "iggId": 2185774002, "code": 0, "message": "OK", "gems": 1010, "time": "..." }
+//   { "event": "game_result", "appId": "dune-3fa9c1", "host": "NAMA-PC", "appVersion": "2.2.1", "text": "🎮 Game finished — ...",
+//     "time": "2026-12-12T05:05:30.000Z", "iggId": 2185846002, "urlCode": "ABC123", "code": 0,
+//     "gems": 120, "marks": 3, "totalGems": 1450, "allMarks": 15, "playsLeft": 2 }
+// Versi lama juga mengirim "message"; semua field selain appId, event dan urlCode boleh tidak ada.
 // Server pengirim ditentukan dari "appId" (diisi di form server). Asal request (IP) tidak diverifikasi, hanya dicatat.
 // Link lama POST /webhook/<token> tetap diterima; jika body berisi appId, appId yang dipakai.
 // Event game_result yang berhasil (code 0) menambah progres +1 pada order yang code-nya sama dengan urlCode
@@ -158,6 +161,12 @@ async function receive(req, res) {
       message: str(b.message, 300),
       text: str(b.text, 1000),
       gems: numOrNull(b.gems),
+      totalGems: numOrNull(b.totalGems),
+      marks: numOrNull(b.marks),
+      allMarks: numOrNull(b.allMarks),
+      playsLeft: numOrNull(b.playsLeft),
+      host: str(b.host, 100),
+      appVersion: str(b.appVersion, 50),
       eventTime: dateOrNull(b.time),
       payload: JSON.stringify(b).slice(0, 20000),
       dedupeKey,
