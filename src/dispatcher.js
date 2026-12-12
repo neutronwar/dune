@@ -11,6 +11,12 @@
 // tanpa menambah progres, pengiriman ulang dihentikan (dispatch.status = stalled) agar tidak berputar terus.
 // Jika server tidak melaporkan inProgress, server dianggap sibuk sampai order Selesai/Dibatalkan/dihapus.
 //
+// Pencegahan proses ganda (satu server hanya memproses satu job):
+//   - sebelum mengirim, remaining server dicek ulang tanpa cache dan harus inProgress = 0 (atau tidak dilaporkan);
+//   - server yang baru dikirimi job (< GRACE_MS) tetap dianggap sibuk walau ordernya sudah Selesai/Dibatalkan/dihapus;
+//   - job baru dianggap selesai hanya jika server terlihat diam dua kali berturut-turut, berjarak >= IDLE_CONFIRM_MS;
+//   - "Kirim ke server" pada order yang sedang dipegang server tidak melepasnya: order dikirim lagi setelah job berjalan selesai.
+//
 // Dispatcher berjalan saat ada perubahan order (event realtime), saat server ditambah/diubah, dan tiap 30 detik.
 const Order = require('./models/Order');
 const Server = require('./models/Server');
@@ -23,10 +29,14 @@ const REMAINING_TTL_MS = 15 * 1000; // hasil cek remaining dipakai ulang selama 
 const COOLDOWN_MS = 60 * 1000; // server yang gagal dihubungi dilewati selama ini
 const GRACE_MS = Math.max(1, parseInt(process.env.DISPATCH_GRACE_SECONDS, 10) || 90) * 1000; // job baru dianggap berjalan selama ini
 const MAX_IDLE_JOBS = Math.max(1, parseInt(process.env.DISPATCH_MAX_IDLE_JOBS, 10) || 3);
+const IDLE_CONFIRM_MS = 15 * 1000; // server harus terlihat diam selama ini sebelum job dianggap selesai
+const HELD = ['sending', 'sent'];
 const log = (...a) => console.log('[dispatch]', ...a);
 
 const remainingCache = new Map(); // serverId -> { count, inProgress, error, until }
 const cooldown = new Map(); // serverId -> { until, error }
+const lastSend = new Map(); // serverId -> waktu job terakhir dikirim (tetap ada walau order selesai/dihapus)
+const idleSince = new Map(); // orderId -> pertama kali server pemegangnya terlihat diam
 
 const notify = (order) => publish('order', { type: 'dispatch', order: { id: String(order._id), user: String(order.user?._id || order.user) } });
 
@@ -41,13 +51,47 @@ function queueSet() {
 }
 
 async function queue(orderId) {
-  const order = await Order.findOneAndUpdate({ _id: orderId, status: { $in: ACTIVE } }, { $set: queueSet() }, { returnDocument: 'after' });
+  const current = await Order.findOne({ _id: orderId, status: { $in: ACTIVE } });
+  if (!current) return null;
+
+  // Job order ini masih berjalan di server (baru dikirim, atau server melaporkan inProgress > 0): jangan dilepas,
+  // bisa terproses dobel. Cukup reset hitungan job tanpa progres; reviewHeld mengirimnya lagi setelah job selesai.
+  if (HELD.includes(current.dispatch?.status) && (await jobRunning(current))) {
+    const held = await Order.findOneAndUpdate(
+      { _id: current._id, status: { $in: ACTIVE }, 'dispatch.status': { $in: HELD } },
+      { $set: { 'dispatch.idleJobs': 0, 'dispatch.lastError': '' } },
+      { returnDocument: 'after' }
+    );
+    if (held) {
+      log(`order ${held.code || held._id} masih diproses server, dikirim lagi setelah job berjalan selesai (${held.clicks || 0}/${held.target})`);
+      notify(held);
+      kick();
+      return held;
+    }
+  }
+
+  const order = await Order.findOneAndUpdate(
+    { _id: current._id, status: { $in: ACTIVE }, 'dispatch.status': { $ne: 'sending' } },
+    { $set: queueSet() },
+    { returnDocument: 'after' }
+  );
   if (order) {
+    idleSince.delete(String(order._id));
     log(`order ${order.code || order._id} diantrekan (${order.clicks || 0}/${order.target})`);
     notify(order);
     kick();
   }
-  return order;
+  return order || current;
+}
+
+// Apakah job order yang dipegang server masih berjalan
+async function jobRunning(order) {
+  if (order.dispatch.status === 'sending') return true;
+  if (Date.now() - new Date(order.dispatch.sentAt || 0).getTime() < GRACE_MS) return true;
+  const server = await Server.findById(order.dispatch.server).select('+apiKey');
+  if (!server) return false;
+  const r = await remainingOf(server, { fresh: true });
+  return r.inProgress > 0;
 }
 
 async function remainingOf(server, { fresh = false } = {}) {
@@ -72,6 +116,7 @@ async function remainingOf(server, { fresh = false } = {}) {
 }
 
 const coolingDown = (id) => (cooldown.get(id)?.until || 0) > Date.now();
+const recentlySent = (id) => Date.now() - (lastSend.get(id) || 0) < GRACE_MS;
 
 /**
  * Periksa order yang sedang dipegang server. Job yang sudah selesai di server (server diam) tapi ordernya belum
@@ -79,9 +124,12 @@ const coolingDown = (id) => (cooldown.get(id)?.until || 0) > Date.now();
  * Mengembalikan Set id server yang masih sibuk.
  */
 async function reviewHeld(serversById) {
-  const held = await Order.find({ 'dispatch.status': { $in: ['sending', 'sent'] }, status: { $in: ACTIVE } });
+  const held = await Order.find({ 'dispatch.status': { $in: HELD }, status: { $in: ACTIVE } });
   const busy = new Set();
+  const heldIds = new Set(held.map((o) => String(o._id)));
+  idleSince.forEach((_, id) => { if (!heldIds.has(id)) idleSince.delete(id); });
   for (const order of held) {
+    const oid = String(order._id);
     const sid = String(order.dispatch.server || '');
     const server = serversById.get(sid);
     const age = Date.now() - new Date(order.dispatch.sentAt || 0).getTime();
@@ -96,12 +144,22 @@ async function reviewHeld(serversById) {
       busy.add(sid);
       continue;
     }
-    const r = await remainingOf(server);
+    // Dibaca langsung dari server (tanpa cache): angka lama bisa membuat job dianggap selesai/berjalan padahal tidak
+    const r = await remainingOf(server, { fresh: true });
     if (r.unreachable || r.inProgress === null || r.inProgress > 0) {
       // Masih berjalan, atau tidak bisa dipastikan: biarkan server memegang order ini
+      idleSince.delete(oid);
       busy.add(sid);
       continue;
     }
+    // Diam sesaat (mis. jeda antar langkah job) belum tentu selesai: tunggu konfirmasi pengecekan berikutnya
+    if (!idleSince.has(oid)) idleSince.set(oid, Date.now());
+    if (Date.now() - idleSince.get(oid) < IDLE_CONFIRM_MS) {
+      busy.add(sid);
+      setTimeout(kick, IDLE_CONFIRM_MS + 500).unref?.();
+      continue;
+    }
+    idleSince.delete(oid);
 
     // Server diam: job selesai, order belum mencapai target
     const progressed = (order.clicks || 0) > (order.dispatch.clicksAtSend || 0);
@@ -151,10 +209,14 @@ async function cycle() {
   const queued = await Order.find({ 'dispatch.status': 'queued', status: { $in: ACTIVE } }).sort({ 'dispatch.queuedAt': 1, createdAt: 1 }).limit(100);
   if (!queued.length) return;
 
-  const free = servers.filter((s) => s.autoDispatch !== false && !busy.has(String(s._id)) && !coolingDown(String(s._id)));
+  const free = servers.filter((s) => {
+    const id = String(s._id);
+    return s.autoDispatch !== false && !busy.has(id) && !coolingDown(id) && !recentlySent(id);
+  });
   if (!free.length) return;
 
-  const checked = await Promise.all(free.map(async (s) => ({ server: s, ...(await remainingOf(s)) })));
+  // Cek ulang tanpa cache: server yang ternyata sudah memproses sesuatu tidak dikirimi job lagi
+  const checked = await Promise.all(free.map(async (s) => ({ server: s, ...(await remainingOf(s, { fresh: true })) })));
   // Server yang sedang memproses job lain (inProgress > 0) tidak dikirimi order
   const candidates = checked.filter((c) => c.count > 0 && !(c.inProgress > 0)).sort((a, b) => b.count - a.count);
 
@@ -175,6 +237,7 @@ async function cycle() {
     }
 
     try {
+      lastSend.set(sid, Date.now()); // dicatat sebelum request: job bisa saja sudah diterima walau balasannya gagal
       const { data } = await serverApi.link(c.server, claimed.link);
       const updated = await Order.findByIdAndUpdate(
         claimed._id,
@@ -244,6 +307,13 @@ async function start() {
   // Pengiriman yang terputus saat aplikasi mati: antrekan lagi
   const { modifiedCount } = await Order.updateMany({ 'dispatch.status': 'sending' }, { $set: { 'dispatch.status': 'queued', 'dispatch.server': null } });
   if (modifiedCount) log(`${modifiedCount} order yang sedang dikirim saat aplikasi berhenti diantrekan ulang`);
+  // Job yang baru dikirim sebelum aplikasi restart: servernya tetap dianggap sibuk selama GRACE_MS
+  const recent = await Order.find({ 'dispatch.sentAt': { $gte: new Date(Date.now() - GRACE_MS) } }).select('dispatch.server dispatch.sentAt');
+  recent.forEach((o) => {
+    const id = String(o.dispatch.server || '');
+    const t = new Date(o.dispatch.sentAt).getTime();
+    if (id && t > (lastSend.get(id) || 0)) lastSend.set(id, t);
+  });
   subscribe(({ channel, payload }) => {
     if (channel === 'order' && payload?.type !== 'dispatch') kick();
   });
