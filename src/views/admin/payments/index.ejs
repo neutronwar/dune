@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>Pembayaran <span class="live" data-live>Live</span></h1>
-    <p class="muted">Harga per order <strong data-pay-stat="price" data-money><%= formatRupiah(s.price) %></strong> · tagihan = order belum dibayar × harga</p>
+    <p class="muted">Harga default per order <strong><%= formatMoney(s.defaultPrice.IDR, 'IDR') %></strong> (IDR) · <strong><%= formatMoney(s.defaultPrice.USD, 'USD') %></strong> (USD) · harga &amp; mata uang bisa diatur per user di menu <a href="/admin/users">Users</a> · tagihan = order belum dibayar × harga user</p>
     <p class="muted small">Metode pembayaran: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · order otomatis Lunas setelah QR dibayar<% } %></p>
   </div>
 </div>
@@ -10,22 +10,22 @@
 <section class="stats">
   <a class="stat stat-link stat-wait" href="#verifikasi" data-pay-tab-link="verify">
     <span class="stat-label">Menunggu verifikasi</span>
-    <span class="stat-value stat-money" data-pay-stat="pendingTotal" data-money><%= formatRupiah(s.pendingTotal) %></span>
+    <span class="stat-value stat-money" data-pay-stat="pendingTotal" data-money><%= formatTotals(s.pendingTotal) %></span>
     <span class="stat-sub"><span data-pay-stat="pendingProofs"><%= s.pendingProofs %></span> bukti · <span data-pay-stat="pendingOrders"><%= s.pendingOrders %></span> order<% if (s.gateway === 'duitku') { %> · <span data-pay-stat="qrisAwaiting"><%= s.qrisAwaiting %></span> QR belum dibayar<% } %></span>
   </a>
   <div class="stat stat-due">
     <span class="stat-label">Belum dibayar</span>
-    <span class="stat-value stat-money" data-pay-stat="unpaidTotal" data-money><%= formatRupiah(s.unpaidTotal) %></span>
+    <span class="stat-value stat-money" data-pay-stat="unpaidTotal" data-money><%= formatTotals(s.unpaidTotal) %></span>
     <span class="stat-sub"><span data-pay-stat="unpaidCount"><%= s.unpaidCount %></span> order · <span data-pay-stat="unpaidUsers"><%= s.unpaidUsers %></span> user</span>
   </div>
   <div class="stat stat-paid">
     <span class="stat-label">Total lunas</span>
-    <span class="stat-value stat-money" data-pay-stat="paidTotal" data-money><%= formatRupiah(s.paidTotal) %></span>
+    <span class="stat-value stat-money" data-pay-stat="paidTotal" data-money><%= formatTotals(s.paidTotal) %></span>
     <span class="stat-sub"><span data-pay-stat="paidCount"><%= s.paidCount %></span> order</span>
   </div>
   <div class="stat">
     <span class="stat-label">Lunas hari ini</span>
-    <span class="stat-value stat-money" data-pay-stat="paidTodayTotal" data-money><%= formatRupiah(s.paidTodayTotal) %></span>
+    <span class="stat-value stat-money" data-pay-stat="paidTodayTotal" data-money><%= formatTotals(s.paidTodayTotal) %></span>
     <span class="stat-sub"><span data-pay-stat="paidTodayCount"><%= s.paidTodayCount %></span> order</span>
   </div>
 </section>

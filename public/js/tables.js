@@ -6,7 +6,18 @@
 
   const STATUS_LABEL = { pending: 'Menunggu', processing: 'Diproses', completed: 'Selesai', cancelled: 'Dibatalkan' };
   const PAYMENT_LABEL = { unpaid: 'Belum bayar', pending: 'Menunggu pembayaran', paid: 'Lunas' };
-  const rupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
+  // Format uang per mata uang (IDR tanpa desimal, USD 2 desimal)
+  const CURRENCY = { IDR: { symbol: 'Rp', decimals: 0, locale: 'id-ID' }, USD: { symbol: '$', decimals: 2, locale: 'en-US' } };
+  const money = (n, cur = 'IDR') => {
+    const c = CURRENCY[cur] || CURRENCY.IDR;
+    return `${c.symbol}${Number(n || 0).toLocaleString(c.locale, { minimumFractionDigits: c.decimals, maximumFractionDigits: c.decimals })}`;
+  };
+  // Total beberapa mata uang { IDR: 20000, USD: 1.5 } -> "Rp20.000 + $1.50"
+  const moneyTotals = (t) => {
+    const parts = Object.keys(CURRENCY).filter((c) => t?.[c]).map((c) => money(t[c], c));
+    return parts.length ? parts.join(' + ') : money(0);
+  };
+  const rupiah = (n) => money(n, 'IDR');
 
   const LANG = {
     emptyTable: 'Belum ada data',
@@ -536,8 +547,9 @@
           data: 'unpaidTotal', orderable: false,
           render: (v, t, u) => {
             const pending = u.pendingCount ? `${u.pendingCount} menunggu verifikasi` : '';
-            if (!v) return pending ? html.stack('<span class="muted">Rp0</span>', pending) : '<span class="muted">Rp0</span>';
-            return html.stack(`<strong class="money due">${rupiah(v)}</strong>`, `${u.unpaidCount} order${pending ? ` · ${pending}` : ''}`);
+            const price = `${money(u.price, u.currency)}/order${u.customPrice ? '' : ' (default)'}`;
+            if (!v) return html.stack(`<span class="muted">${money(0, u.currency)}</span>`, [price, pending].filter(Boolean).join(' · '));
+            return html.stack(`<strong class="money due">${money(v, u.currency)}</strong>`, `${u.unpaidCount} × ${price}${pending ? ` · ${pending}` : ''}`);
           },
         },
         { data: 'createdAt', name: 'createdAt', render: fmtDate },
@@ -869,14 +881,18 @@
       columns: [
         { data: 'name', name: 'name', render: (n, t, r) => userCell(r) },
         { data: 'unpaidCount', name: 'unpaidCount', render: (n) => (n ? `<span><strong>${n}</strong> order</span>` : '<span class="muted">0</span>') },
-        { data: 'unpaidTotal', orderable: false, render: (v) => (v ? `<strong class="money due">${rupiah(v)}</strong>` : '<span class="muted">Rp0</span>') },
-        { data: 'paidTotal', name: 'paidTotal', render: (v, t, r) => html.stack(`<span class="money">${rupiah(v)}</span>`, `${r.paidCount} order`) },
+        {
+          data: 'unpaidTotal', orderable: false,
+          render: (v, t, r) => html.stack(v ? `<strong class="money due">${money(v, r.currency)}</strong>` : `<span class="muted">${money(0, r.currency)}</span>`,
+            `× ${money(r.price, r.currency)}/order${r.customPrice ? '' : ' (default)'}`),
+        },
+        { data: 'paidTotals', name: 'paidTotal', render: (v, t, r) => html.stack(`<span class="money">${Object.values(v || {}).some(Boolean) ? moneyTotals(v) : money(0, r.currency)}</span>`, `${r.paidCount} order`) },
         { data: 'lastOrderAt', name: 'lastOrderAt', render: (d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '-') },
         {
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, r) =>
             `<a class="btn btn-sm btn-ghost" href="/admin/orders?q=${encodeURIComponent(r.username || '')}" data-orders-of="${esc(r.username || '')}">Order</a>${r.unpaidCount
-              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${r.unpaidTotal}">✓ Tandai lunas</button>`
+              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${r.unpaidTotal}" data-currency="${esc(r.currency)}">✓ Tandai lunas</button>`
               : ''}`,
         },
       ],
@@ -894,7 +910,7 @@
         { data: 'user', orderable: false, render: userCell },
         { data: 'code', name: 'code', render: (c) => (c ? `<span class="code-text">${esc(c)}</span>` : '<span class="muted">—</span>') },
         { data: 'status', orderable: false, render: html.badge },
-        { data: 'paidAmount', name: 'paidAmount', render: (v) => `<strong class="money paid">${rupiah(v)}</strong>` },
+        { data: 'paidAmount', name: 'paidAmount', render: (v, t, o) => `<strong class="money paid">${money(v, o.paidCurrency)}</strong>` },
         {
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, o) => `<button type="button" class="btn btn-sm btn-ghost" data-unpay="${esc(o.id)}" data-code="${esc(o.code || '')}">Batalkan</button>`,
@@ -931,7 +947,7 @@
         { data: 'user', orderable: false, render: userCell },
         {
           data: 'amount', name: 'amount',
-          render: (v, t, p) => html.stack(`<strong class="money">${rupiah(v)}</strong>`, `${p.count} order${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`),
+          render: (v, t, p) => html.stack(`<strong class="money">${money(v, p.currency)}</strong>`, `${p.count} order${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`),
         },
         {
           data: 'proofUrl', orderable: false,
@@ -957,7 +973,7 @@
         const st = await api('GET', '/admin/payments/api/summary');
         Object.entries(st).forEach(([key, value]) =>
           document.querySelectorAll(`[data-pay-stat="${key}"]`).forEach((el) => {
-            const text = el.hasAttribute('data-money') ? rupiah(value) : String(value);
+            const text = el.hasAttribute('data-money') ? (value && typeof value === 'object' ? moneyTotals(value) : rupiah(value)) : String(value);
             if (el.hasAttribute('data-hide-zero')) el.hidden = !value;
             if (el.textContent !== text) { el.textContent = text; flashRow(el); }
           })
@@ -997,7 +1013,7 @@
       let body;
       const row = dtVerify?.row(`#row-${id}`).data();
       const details = row
-        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(user dihapus)'], ['Tagihan', `${row.count} order × ${rupiah(row.price)}`], ['Total', rupiah(row.amount)]]
+        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(user dihapus)'], ['Tagihan', `${row.count} order × ${money(row.price, row.currency)}`], ['Total', money(row.amount, row.currency)]]
         : [];
       if (approve) {
         const ok = await confirmUI({ title: 'Setujui pembayaran?', message: 'Semua order di bukti bayar ini akan ditandai Lunas.', details, tone: 'success', okText: '✓ Setujui' });
@@ -1024,7 +1040,7 @@
       proofDialog.querySelector('[data-proof-full]').href = row.proofUrl;
       proofDialog.querySelector('[data-proof-info]').innerHTML =
         `<div><strong>${row.user ? `${esc(row.user.name)} (@${esc(row.user.username)})` : '(user dihapus)'}</strong> · ${esc(fmtDateTime(row.createdAt))}</div>
-         <div>${row.count} order × ${rupiah(row.price)} = <strong class="money">${rupiah(row.amount)}</strong> · ${esc(row.method)}</div>
+         <div>${row.count} order × ${money(row.price, row.currency)} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
          ${row.codes?.length ? `<div class="code-text small">${esc(row.codes.filter(Boolean).join(', '))}</div>` : ''}
          <div>${reviewBadge(row)}</div>`;
       proofDialog.querySelectorAll('[data-proof-approve], [data-proof-reject]').forEach((b) => { b.hidden = row.status !== 'pending'; });
@@ -1056,8 +1072,8 @@
     payUsersTable.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-pay-user]');
       if (!btn) return;
-      const { name, count, total } = btn.dataset;
-      if (!(await confirmUI({ title: 'Tandai lunas?', message: `Semua tagihan milik ${name} akan ditandai Lunas.`, details: [['Jumlah', `${count} order`], ['Total', rupiah(total)]], tone: 'success', okText: '✓ Tandai lunas' }))) return;
+      const { name, count, total, currency } = btn.dataset;
+      if (!(await confirmUI({ title: 'Tandai lunas?', message: `Semua tagihan milik ${name} akan ditandai Lunas.`, details: [['Jumlah', `${count} order`], ['Total', money(total, currency)]], tone: 'success', okText: '✓ Tandai lunas' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/payments/users/${btn.dataset.payUser}/pay`)).message);
@@ -1218,22 +1234,24 @@
       lastPay = p;
       const qr = p.qris || null;
       const amount = document.querySelector('[data-pay-amount]');
-      if (amount) amount.textContent = qr ? '· menunggu QRIS' : p.count ? `· ${rupiah(p.total)}` : '';
+      const cur = p.currency || 'IDR';
+      const m = (n, c = cur) => money(n, c);
+      if (amount) amount.textContent = qr ? '· menunggu QRIS' : p.count ? `· ${m(p.total)}` : '';
       payBtn?.classList.toggle('has-bill', p.count > 0 || Boolean(qr));
 
       // QR sebelumnya baru saja lunas
-      if (prev?.qris && !qr && p.latest?.status === 'approved') toast(`✅ Pembayaran ${rupiah(p.latest.amount)} diterima. Order sudah Lunas.`);
+      if (prev?.qris && !qr && p.latest?.status === 'approved') toast(`✅ Pembayaran ${m(p.latest.amount, p.latest.currency)} diterima. Order sudah Lunas.`);
       if (!payDialog) return;
 
       // Ringkasan: saat ada QR aktif, tampilkan isi QR tersebut
       const count = qr ? qr.count : p.count;
       const total = qr ? qr.amount : p.total;
       q('[data-pay-count]').textContent = `${count} order`;
-      q('[data-pay-price]').textContent = rupiah(p.price);
-      q('[data-pay-total]').textContent = rupiah(total);
+      q('[data-pay-price]').textContent = m(p.price);
+      q('[data-pay-total]').textContent = qr ? m(total, qr.currency) : m(total);
       q('[data-pay-formula]').textContent = qr
-        ? `${qr.count} × ${rupiah(p.price)} = ${rupiah(qr.amount)}${p.count ? ` · ${p.count} order baru bisa dibayar setelah QR ini selesai` : ''}`
-        : p.count ? `${p.count} × ${rupiah(p.price)} = ${rupiah(p.total)}` : 'Tidak ada tagihan. Semua order sudah dibayar.';
+        ? `${qr.count} × ${m(qr.price, qr.currency)} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} order baru bisa dibayar setelah QR ini selesai` : ''}`
+        : p.count ? `${p.count} × ${m(p.price)} = ${m(p.total)}` : 'Tidak ada tagihan. Semua order sudah dibayar.';
       const codes = q('[data-pay-codes]');
       const list = qr ? qr.codes.map((c) => ({ code: c })) : p.orders;
       codes.hidden = !list.length;
@@ -1247,6 +1265,8 @@
         q('[data-pay-number]').textContent = p.account.number || '-';
         q('[data-pay-name]').textContent = p.account.name || '-';
       }
+      // USDT (Binance): jumlah yang harus dikirim, 1 USDT = 1 USD
+      if (q('[data-pay-usdt]')) q('[data-pay-usdt]').textContent = `${Number(p.total || 0).toFixed(2)} USDT`;
       if (p.proofMaxMb) proofMaxMb = p.proofMaxMb;
 
       // Status pembayaran
@@ -1254,18 +1274,18 @@
       let msg = '';
       let cls = '';
       if (p.pending?.proofs) {
-        msg = `⏳ Bukti bayar <b>${rupiah(p.pending.amount)}</b> untuk ${p.pending.orders} order sedang diverifikasi admin.`;
+        msg = `⏳ Bukti bayar <b>${m(p.pending.amount, p.pending.currency)}</b> untuk ${p.pending.orders} order sedang diverifikasi admin.`;
         cls = 'info';
       } else if (qr) {
         msg = '';
       } else if (p.latest?.status === 'rejected') {
-        msg = `❌ Bukti bayar terakhir (${rupiah(p.latest.amount)}) <b>ditolak</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Silakan kirim ulang bukti yang benar.`;
+        msg = `❌ Bukti bayar terakhir (${m(p.latest.amount, p.latest.currency)}) <b>ditolak</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Silakan kirim ulang bukti yang benar.`;
         cls = 'error';
       } else if (p.latest?.status === 'expired' && p.count) {
         msg = '⌛ QR sebelumnya sudah kedaluwarsa. Buat QR baru untuk membayar.';
         cls = 'error';
       } else if (p.latest?.status === 'approved' && !p.count) {
-        msg = `✅ Pembayaran terakhir ${rupiah(p.latest.amount)} sudah ${p.latest.gateway === 'duitku' ? 'diterima' : 'dikonfirmasi'}.`;
+        msg = `✅ Pembayaran terakhir ${m(p.latest.amount, p.latest.currency)} sudah ${p.latest.gateway === 'duitku' ? 'diterima' : 'dikonfirmasi'}.`;
         cls = 'ok';
       }
       st.hidden = !msg;
@@ -1313,7 +1333,7 @@
       q('[data-qris-start]').hidden = Boolean(qr) || !p.count;
       q('[data-qris-box]').hidden = !qr;
       qrisCreate.hidden = qr ? !expired : !p.count;
-      qrisCreate.textContent = qr ? 'Buat QR baru' : `Bayar ${rupiah(p.total)} dengan QRIS`;
+      qrisCreate.textContent = qr ? 'Buat QR baru' : `Bayar ${money(p.total, p.currency)} dengan QRIS`;
       if (qr) {
         const img = q('[data-qris-img]');
         const dl = q('[data-qris-download]');
@@ -1327,7 +1347,7 @@
         if (okUrl) link.href = qr.paymentUrl;
         link.classList.toggle('btn-primary', !qr.qrImage);
         link.classList.toggle('btn-ghost', Boolean(qr.qrImage));
-        q('[data-qris-amount]').textContent = rupiah(qr.amount);
+        q('[data-qris-amount]').textContent = money(qr.amount, qr.currency);
         q('[data-qris-meta]').textContent = `${qr.count} order${qr.reference ? ` · Ref ${qr.reference}` : ''}`;
       }
       // Pantau selama dialog terbuka & QR masih menunggu
@@ -1359,7 +1379,7 @@
     q('[data-qris-cancel]')?.addEventListener('click', async (e) => {
       const qr = lastPay?.qris;
       if (!qr) return;
-      if (!(await confirmUI({ title: 'Batalkan QR?', message: 'Jangan batalkan jika Anda sudah membayar. Order di QR ini akan kembali Belum bayar.', details: [['Nominal', rupiah(qr.amount)], ['Order', `${qr.count} order`]], tone: 'danger', okText: 'Batalkan QR', cancelText: 'Kembali' }))) return;
+      if (!(await confirmUI({ title: 'Batalkan QR?', message: 'Jangan batalkan jika Anda sudah membayar. Order di QR ini akan kembali Belum bayar.', details: [['Nominal', money(qr.amount, qr.currency)], ['Order', `${qr.count} order`]], tone: 'danger', okText: 'Batalkan QR', cancelText: 'Kembali' }))) return;
       e.target.disabled = true;
       try {
         const res = await api('POST', `/payments/${qr.id}/cancel`, {});
@@ -1426,10 +1446,12 @@
       });
       payDialog.addEventListener('close', resetProof);
 
-      q('[data-copy-number]')?.addEventListener('click', async () => {
-        const num = q('[data-pay-number]').textContent.trim();
-        try { await navigator.clipboard.writeText(num); toast(`Nomor ${num} disalin.`); } catch { toast(num); }
-      });
+      // Tombol Salin: menyalin nomor / Pay ID / alamat di baris yang sama
+      payDialog.querySelectorAll('[data-copy-number]').forEach((btn) => btn.addEventListener('click', async () => {
+        const num = btn.closest('.pay-account-row')?.querySelector('.pay-number')?.textContent.trim() || '';
+        if (!num) return;
+        try { await navigator.clipboard.writeText(num); toast(`${num} disalin.`); } catch { toast(num); }
+      }));
 
       proofForm.addEventListener('submit', async (e) => {
         e.preventDefault();

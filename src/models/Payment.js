@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { CURRENCY_CODES } = require('../utils/money');
 
 // Pembayaran user untuk melunasi tagihannya (order belum dibayar). Dua jenis:
 // - manual: user upload bukti transfer; admin menyetujui/menolak.
@@ -23,6 +24,7 @@ const paymentSchema = new mongoose.Schema(
     count: { type: Number, required: true, min: 0 },
     price: { type: Number, required: true, min: 0 }, // harga per order saat pembayaran dibuat
     amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, enum: CURRENCY_CODES, default: 'IDR' }, // mata uang price & amount
     method: { type: String, default: 'GoPay', maxlength: 50 },
     gateway: { type: String, enum: GATEWAYS, default: 'manual', index: true },
     // Bukti bayar (hanya pembayaran manual)

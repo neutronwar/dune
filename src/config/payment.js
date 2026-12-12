@@ -24,12 +24,34 @@ const duitku = {
 };
 duitku.enabled = Boolean(duitku.merchantCode && duitku.apiKey);
 
-module.exports = {
+const config = {
   gateway: duitku.enabled ? 'duitku' : 'manual',
   duitku,
   // Pembayaran manual (dipakai jika Duitku tidak aktif)
   method: env('PAYMENT_METHOD', 'GoPay') || 'GoPay',
   account: env('PAYMENT_ACCOUNT'),
   name: env('PAYMENT_NAME'),
+  // User bermata uang USD membayar dengan USDT lewat Binance lalu upload bukti bayar (QRIS Duitku hanya Rupiah).
+  // Isi Binance Pay ID dan/atau alamat deposit USDT (minimal salah satu). 1 USDT dihitung = 1 USD.
+  binance: {
+    payId: env('PAYMENT_BINANCE_PAY_ID'),
+    name: env('PAYMENT_BINANCE_NAME'),
+    address: env('PAYMENT_USDT_ADDRESS'),
+    network: env('PAYMENT_USDT_NETWORK', 'TRC20') || 'TRC20',
+  },
   proofMaxMb: Math.min(20, Math.max(1, parseInt(process.env.PROOF_MAX_MB, 10) || 5)),
 };
+
+// Cara bayar untuk mata uang tertentu: { gateway, method, account, name }
+config.forCurrency = (currency) =>
+  currency === 'USD'
+    ? {
+      gateway: 'manual',
+      method: 'USDT (Binance)',
+      account: config.binance.payId || config.binance.address,
+      name: config.binance.name,
+      binance: config.binance,
+    }
+    : { gateway: config.gateway, method: config.method, account: config.account, name: config.name, binance: null };
+
+module.exports = config;

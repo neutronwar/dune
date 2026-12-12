@@ -4,8 +4,11 @@ const ORDER_STATUSES = ['pending', 'processing', 'completed', 'cancelled'];
 const DEFAULT_TARGET = 10; // jumlah klik "Go to link" sampai order otomatis selesai
 // unpaid = belum bayar, pending = bukti bayar dikirim & menunggu verifikasi admin, paid = lunas
 const PAYMENT_STATUSES = ['unpaid', 'pending', 'paid'];
-// Harga per order (Rupiah). Tagihan user = jumlah order belum dibayar x harga ini.
-const ORDER_PRICE = Math.max(0, parseInt(process.env.ORDER_PRICE, 10) || 10000);
+// Harga default per order (Rupiah). Harga & mata uang bisa diatur per user (src/utils/money.js).
+// Tagihan user = jumlah order belum dibayar x harga user itu.
+const { DEFAULT_PRICE, CURRENCY_CODES } = require('../utils/money');
+
+const ORDER_PRICE = DEFAULT_PRICE.IDR;
 
 // Ambil parameter ?code=... dari link, mis. https://lordsmobile.igg.com/event/x/?code=19774_2347fi -> "19774_2347fi"
 function extractCode(link) {
@@ -28,6 +31,7 @@ const orderSchema = new mongoose.Schema(
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'unpaid', index: true },
     paidAt: { type: Date, default: null, index: true },
     paidAmount: { type: Number, default: null, min: 0 }, // nominal saat ditandai lunas (tetap walau harga berubah)
+    paidCurrency: { type: String, enum: [...CURRENCY_CODES, null], default: null }, // mata uang paidAmount (null = IDR, data lama)
     payment: { type: mongoose.Schema.Types.ObjectId, ref: 'Payment', default: null, index: true }, // bukti bayar terkait
     // Laporan "kurang" terakhir dari user: order Selesai dibuka lagi (Diproses) untuk diproses ulang
     report: {

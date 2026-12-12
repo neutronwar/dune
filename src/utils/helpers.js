@@ -51,6 +51,11 @@ function codeFromSearch(q) {
   return code.trim().slice(0, 200) || null;
 }
 
-const formatRupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
+const { formatMoney, formatTotals, CURRENCIES, CURRENCY_CODES, DEFAULT_PRICE } = require('./money');
 
-module.exports = { STATUS_LABEL, initials, escapeRegex, safeRedirect, notFound, codeFromSearch, formatRupiah, normalizeLink };
+const formatRupiah = (n) => formatMoney(n, 'IDR');
+
+module.exports = {
+  STATUS_LABEL, initials, escapeRegex, safeRedirect, notFound, codeFromSearch, formatRupiah, normalizeLink,
+  formatMoney, formatTotals, CURRENCIES, CURRENCY_CODES, DEFAULT_PRICE,
+};

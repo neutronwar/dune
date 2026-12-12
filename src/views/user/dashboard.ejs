@@ -35,7 +35,7 @@
     </div>
     <div class="pay-summary" data-pay-summary>
       <div class="pay-line"><span>Order belum dibayar</span><strong data-pay-count>–</strong></div>
-      <div class="pay-line"><span>Harga per order</span><strong data-pay-price><%= formatRupiah(price) %></strong></div>
+      <div class="pay-line"><span>Harga per order</span><strong data-pay-price><%= formatMoney(price, currency) %></strong></div>
       <div class="pay-total"><span>Total tagihan</span><strong data-pay-total>–</strong></div>
       <p class="pay-formula muted small" data-pay-formula></p>
     </div>
@@ -70,6 +70,31 @@
     </div>
     <% } else { %>
     <div data-pay-form-wrap>
+      <% if (pay.binance) { const bn = pay.binance; %>
+      <div class="pay-account pay-binance">
+        <span class="pay-account-label">Bayar dengan USDT via Binance</span>
+        <div class="pay-usdt">Kirim tepat <strong data-pay-usdt>– USDT</strong> <span class="muted small">(1 USDT = $1)</span></div>
+        <% if (bn.payId) { %>
+        <div class="pay-account-row">
+          <span class="pay-method">Binance Pay ID</span>
+          <strong class="pay-number"><%= bn.payId %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Salin</button>
+        </div>
+        <% if (bn.name) { %><span class="pay-account-name">a.n. <b><%= bn.name %></b></span><% } %>
+        <% } %>
+        <% if (bn.address) { %>
+        <div class="pay-account-row">
+          <span class="pay-method">USDT · <%= bn.network %></span>
+          <strong class="pay-number pay-address"><%= bn.address %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Salin</button>
+        </div>
+        <span class="pay-account-name small">Kirim lewat jaringan <b><%= bn.network %></b> saja. Salah jaringan = dana tidak sampai.</span>
+        <% } %>
+        <% if (!bn.payId && !bn.address) { %>
+        <p class="pay-account-name">Tujuan pembayaran Binance belum diatur admin. Hubungi admin sebelum membayar.</p>
+        <% } %>
+      </div>
+      <% } else { %>
       <div class="pay-account">
         <span class="pay-account-label">Pembayaran hanya ke</span>
         <div class="pay-account-row">
@@ -79,14 +104,15 @@
         </div>
         <span class="pay-account-name">a.n. <b data-pay-name><%= pay.name || '-' %></b></span>
       </div>
+      <% } %>
 
       <form method="post" action="/payments" enctype="multipart/form-data" class="proof-form" id="proof-form" data-proof-form>
         <label class="proof-drop" data-proof-drop>
           <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required data-proof-input>
           <img alt="Pratinjau bukti bayar" data-proof-preview hidden>
-          <span class="proof-drop-text" data-proof-text><strong>📎 Upload bukti bayar</strong><br><span class="muted small">Screenshot/foto transfer · JPG, PNG, atau WEBP · maks. <%= pay.proofMaxMb %> MB</span></span>
+          <span class="proof-drop-text" data-proof-text><strong>📎 Upload bukti bayar</strong><br><span class="muted small"><%= pay.binance ? 'Screenshot detail transaksi Binance (jumlah, tanggal, ID transaksi/TxID)' : 'Screenshot/foto transfer' %> · JPG, PNG, atau WEBP · maks. <%= pay.proofMaxMb %> MB</span></span>
         </label>
-        <p class="muted small pay-note">Transfer sesuai total tagihan, lalu kirim buktinya. Admin akan memverifikasi dan status order berubah menjadi <b>Lunas</b>.</p>
+        <p class="muted small pay-note"><%= pay.binance ? 'Kirim USDT sesuai total tagihan (biaya jaringan ditanggung pengirim), lalu upload buktinya.' : 'Transfer sesuai total tagihan, lalu kirim buktinya.' %> Admin akan memverifikasi dan status order berubah menjadi <b>Lunas</b>.</p>
       </form>
     </div>
 

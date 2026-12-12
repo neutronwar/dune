@@ -7,6 +7,7 @@ const { requireAdmin } = require('../middleware/auth');
 const mongoose = require('mongoose');
 const { escapeRegex, notFound, safeRedirect, codeFromSearch, normalizeLink } = require('../utils/helpers');
 const { publishOrder, publishUser, orderPayload } = require('../realtime');
+const { CURRENCY_CODES, roundMoney, priceOf, amountFor } = require('../utils/money');
 const dispatcher = require('../dispatcher');
 
 const router = express.Router();
@@ -67,18 +68,25 @@ const orderRow = (o) => ({
     : null,
 });
 
-const userRow = (u, selfId, bill) => ({
-  id: String(u._id),
-  name: u.name,
-  username: u.username,
-  role: u.role,
-  isActive: u.isActive,
-  createdAt: u.createdAt,
-  lastLoginAt: u.lastLoginAt || null,
-  isSelf: String(u._id) === String(selfId),
-  // Tagihan: order belum dibayar (tidak dibatalkan) x Order.PRICE; pending = bukti bayar menunggu verifikasi
-  ...(bill ? { unpaidCount: bill.unpaid, unpaidTotal: bill.unpaid * Order.PRICE, pendingCount: bill.pending } : {}),
-});
+const userRow = (u, selfId, bill) => {
+  const pricing = priceOf(u);
+  return {
+    id: String(u._id),
+    name: u.name,
+    username: u.username,
+    role: u.role,
+    isActive: u.isActive,
+    createdAt: u.createdAt,
+    lastLoginAt: u.lastLoginAt || null,
+    isSelf: String(u._id) === String(selfId),
+    // Harga per order user ini (custom = diatur admin, selain itu harga default mata uangnya)
+    price: pricing.price,
+    currency: pricing.currency,
+    customPrice: pricing.custom,
+    // Tagihan: order belum dibayar (tidak dibatalkan) x harga user; pending = bukti bayar menunggu verifikasi
+    ...(bill ? { unpaidCount: bill.unpaid, unpaidTotal: amountFor(bill.unpaid, pricing), pendingCount: bill.pending } : {}),
+  };
+};
 
 // Jumlah order belum dibayar & menunggu verifikasi per user: Map userId -> { unpaid, pending }
 async function billsOf(userIds) {
@@ -140,10 +148,21 @@ function parseUserForm(body, { isNew }) {
     username: User.sanitizeUsername(body.username),
     role: body.role === 'admin' ? 'admin' : 'user',
     isActive: body.isActive === 'on',
+    currency: CURRENCY_CODES.includes(body.currency) ? body.currency : 'IDR',
+    price: null,
   };
+  // Harga per order: kosong = harga default; boleh pakai koma desimal (0,5) untuk USD
+  const rawPrice = String(body.price ?? '').trim().replace(/\s/g, '');
+  let priceError = null;
+  if (rawPrice) {
+    const num = Number(data.currency === 'IDR' ? rawPrice.replace(/[.,]/g, '') : rawPrice.replace(',', '.'));
+    if (!Number.isFinite(num) || num < 0 || num > 1e9) priceError = 'Harga per order tidak valid.';
+    else data.price = roundMoney(num, data.currency);
+  }
   const password = String(body.password || '');
   let error = null;
-  if (data.name.length < 2) error = 'Nama minimal 2 karakter.';
+  if (priceError) error = priceError;
+  else if (data.name.length < 2) error = 'Nama minimal 2 karakter.';
   else if (User.usernameError(data.username)) error = User.usernameError(data.username);
   else if ((isNew || password) && password.length < 6) error = 'Password minimal 6 karakter.';
   return { data, password, error };
@@ -275,7 +294,7 @@ router.post('/orders', async (req, res) => {
   const fail = (message, status = 422) => reply(req, res, { ok: false, status, message, redirect: back });
 
   if (!mongoose.isValidObjectId(req.body.user)) return fail('Pilih user pemilik order.');
-  const user = await User.findById(req.body.user).select('name username');
+  const user = await User.findById(req.body.user).select('name username price currency');
   if (!user) return fail('User tidak ditemukan.');
 
   const lines = String(req.body.links || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -296,7 +315,7 @@ router.post('/orders', async (req, res) => {
     user: user._id,
     link,
     target,
-    ...(paid ? { paymentStatus: 'paid', paidAt: new Date(), paidAmount: Order.PRICE } : {}),
+    ...(paid ? { paymentStatus: 'paid', paidAt: new Date(), paidAmount: priceOf(user).price, paidCurrency: priceOf(user).currency } : {}),
     // Kirim otomatis ke server API (src/dispatcher.js); tanpa ini order hanya bisa diproses manual / "Kirim ke server"
     ...(dispatch ? dispatcher.queueSet() : {}),
   })));
@@ -377,11 +396,15 @@ router.patch('/orders/:id/payment', async (req, res) => {
   if (!Order.PAYMENT_STATUSES.includes(paymentStatus)) {
     return reply(req, res, { ok: false, status: 422, message: 'Status pembayaran tidak valid.', redirect: back });
   }
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound();
+  const current = await Order.findById(req.params.id).select('user').populate('user', 'price currency');
+  if (!current) throw notFound();
+  const pricing = priceOf(current.user);
   const order = await Order.findByIdAndUpdate(
     req.params.id,
     paymentStatus === 'paid'
-      ? { paymentStatus, paidAt: new Date(), paidAmount: Order.PRICE }
-      : { paymentStatus, paidAt: null, paidAmount: null, ...(paymentStatus === 'unpaid' ? { payment: null } : {}) },
+      ? { paymentStatus, paidAt: new Date(), paidAmount: pricing.price, paidCurrency: pricing.currency }
+      : { paymentStatus, paidAt: null, paidAmount: null, paidCurrency: null, ...(paymentStatus === 'unpaid' ? { payment: null } : {}) },
     { returnDocument: 'after' }
   );
   if (!order) throw notFound();

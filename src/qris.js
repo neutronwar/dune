@@ -14,6 +14,7 @@ const Payment = require('./models/Payment');
 const duitku = require('./duitku');
 const { duitku: cfg } = require('./config/payment');
 const { publish } = require('./realtime');
+const { priceOf, amountFor } = require('./utils/money');
 
 const CHECK_EVERY_MS = 15 * 1000; // jarak minimal cek status ke Duitku per pembayaran
 const EXPIRE_GRACE_MS = 5 * 60 * 1000; // tunggu sebentar setelah QR habis sebelum order dilepas
@@ -30,7 +31,9 @@ async function qrisPayload(p) {
   const d = p.duitku || {};
   return {
     id: String(p._id),
+    price: p.price,
     amount: p.amount,
+    currency: p.currency || 'IDR',
     count: p.count,
     codes: p.codes,
     method: p.method,
@@ -70,13 +73,13 @@ async function settlePaid(paymentId, { reference } = {}) {
   if (!late) {
     ({ modifiedCount } = await Order.updateMany(
       { payment: payment._id, paymentStatus: 'pending' },
-      { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price } }
+      { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, paidCurrency: payment.currency || 'IDR' } }
     ));
   } else {
     // Lunasi order yang masih Belum bayar. Order yang sudah masuk QR lain / sudah lunas dibiarkan (peringatan bayar ganda dicatat di log).
     ({ modifiedCount } = await Order.updateMany(
       { _id: { $in: payment.orders }, paymentStatus: 'unpaid' },
-      { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, payment: payment._id } }
+      { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, paidCurrency: payment.currency || 'IDR', payment: payment._id } }
     ));
     log(`PERINGATAN: pembayaran ${payment._id} masuk setelah kedaluwarsa: ${modifiedCount}/${payment.count} order dilunasi, cek kemungkinan bayar ganda`);
   }
@@ -150,7 +153,10 @@ async function activeFor(userId, { sync = true } = {}) {
 const isExpired = (p) => Boolean(p?.duitku?.expiresAt && new Date(p.duitku.expiresAt) <= new Date());
 
 // Buat QR untuk semua tagihan user saat ini. Jika sudah ada QR yang masih berlaku, kembalikan yang itu.
+// QRIS hanya Rupiah: user bermata uang selain IDR ditolak (bayar manual).
 async function createFor(user) {
+  const pricing = priceOf(user);
+  if (pricing.currency !== 'IDR') throw httpError(409, 'QRIS hanya untuk tagihan Rupiah.');
   const existing = await activeFor(user._id);
   if (existing && !isExpired(existing)) return { payment: existing, created: false };
   if (existing) {
@@ -170,7 +176,7 @@ async function createFor(user) {
 
   try {
     const orders = await Order.find({ payment: paymentId }).select('code').sort({ createdAt: 1 });
-    const amount = orders.length * Order.PRICE;
+    const amount = amountFor(orders.length, pricing);
     const tx = await duitku.createTransaction({
       merchantOrderId: paymentId,
       amount,
@@ -186,8 +192,9 @@ async function createFor(user) {
       orders: orders.map((o) => o._id),
       codes: orders.map((o) => o.code || ''),
       count: orders.length,
-      price: Order.PRICE,
+      price: pricing.price,
       amount,
+      currency: 'IDR',
       method: `${cfg.methodLabel} (Duitku)`.slice(0, 50),
       duitku: {
         reference: tx.reference,

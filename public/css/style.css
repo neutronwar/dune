@@ -368,6 +368,13 @@ div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
 .pay-number { font-size: 1.35rem; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
 .pay-account-row .btn { margin-left: auto; background: #fff; }
 .pay-account-name { font-size: .9rem; }
+.pay-binance { background: linear-gradient(135deg, #fff8dc, #fffbea); border-color: #f0d77a; }
+.pay-binance .pay-account-label { color: #8a6100; }
+.pay-binance .pay-method { background: #f0b90b; color: #1e2026; }
+.pay-binance .pay-account-row + .pay-account-row { margin-top: .6rem; }
+.pay-usdt { margin: .35rem 0 .2rem; font-size: .95rem; }
+.pay-usdt strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.pay-address { font-size: .9rem; letter-spacing: 0; word-break: break-all; flex: 1 1 12rem; }
 .pay-status { margin: 0 0 .9rem; padding: .7rem .9rem; border-radius: 8px; font-size: .9rem; background: var(--info-soft); color: var(--info); }
 .pay-status.error { background: var(--danger-soft); color: var(--danger); }
 .pay-status.ok { background: var(--ok-soft); color: var(--ok); }

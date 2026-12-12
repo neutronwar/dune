@@ -7,25 +7,35 @@ const { requireAuth } = require('../middleware/auth');
 const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
 const { detectImage, saveProof, removeProof } = require('../utils/proofs');
-const { formatRupiah, normalizeLink } = require('../utils/helpers');
+const { normalizeLink } = require('../utils/helpers');
+const { formatMoney, priceOf, amountFor } = require('../utils/money');
 const qris = require('../qris');
 const dispatcher = require('../dispatcher');
 const duitku = require('../duitku');
 
 const router = express.Router();
 
-// Data pembayaran untuk view (tanpa API key)
-const payView = {
-  gateway: payConfig.gateway,
-  methodLabel: payConfig.duitku.methodLabel,
-  method: payConfig.method,
-  account: payConfig.account,
-  name: payConfig.name,
-  proofMaxMb: payConfig.proofMaxMb,
-};
+// Data pembayaran untuk view (tanpa API key). Cara bayar mengikuti mata uang user (USD selalu manual).
+function payViewOf(user) {
+  const { price, currency } = priceOf(user);
+  const how = payConfig.forCurrency(currency);
+  return {
+    gateway: how.gateway,
+    methodLabel: payConfig.duitku.methodLabel,
+    method: how.method,
+    account: how.account,
+    name: how.name,
+    binance: how.binance, // USD: tujuan USDT (Binance Pay ID / alamat deposit + jaringan)
+    proofMaxMb: payConfig.proofMaxMb,
+    price,
+    currency,
+  };
+}
 
-const renderPage = (req, res, { status = 200, error = null, link = '' } = {}) =>
-  res.status(status).render('user/dashboard', { title: 'Order', orderError: error, link, price: Order.PRICE, pay: payView });
+const renderPage = (req, res, { status = 200, error = null, link = '' } = {}) => {
+  const pay = payViewOf(req.user);
+  res.status(status).render('user/dashboard', { title: 'Order', orderError: error, link, price: pay.price, currency: pay.currency, pay });
+};
 
 router.get('/dashboard', requireAuth, (req, res) => renderPage(req, res));
 
@@ -36,36 +46,46 @@ router.get('/api/orders', requireAuth, async (req, res) => {
   res.json({ data: orders.map((o) => ({ ...orderPayload(o), code: o.code, createdAt: o.createdAt })) });
 });
 
-// Ringkasan tagihan untuk tombol Pay: jumlah order belum dibayar x harga per order
+// Ringkasan tagihan untuk tombol Pay: jumlah order belum dibayar x harga per order user ini
 router.get('/api/payment', requireAuth, async (req, res) => {
   const filter = Order.billableFilter(req.user._id);
+  const pay = payViewOf(req.user);
   // QR aktif (status disinkronkan ke Duitku lebih dulu, dibatasi agar tidak terlalu sering)
-  const active = payConfig.gateway === 'duitku' ? await qris.activeFor(req.user._id) : null;
+  const active = pay.gateway === 'duitku' ? await qris.activeFor(req.user._id) : null;
   const [count, orders, pending, latest] = await Promise.all([
     Order.countDocuments(filter),
     Order.find(filter).select('code createdAt').sort({ createdAt: -1 }).limit(100),
     Payment.aggregate([
       { $match: { user: req.user._id, status: 'pending', ...Payment.MANUAL } },
-      { $group: { _id: null, count: { $sum: '$count' }, amount: { $sum: '$amount' }, proofs: { $sum: 1 } } },
+      { $group: { _id: { $ifNull: ['$currency', 'IDR'] }, count: { $sum: '$count' }, amount: { $sum: '$amount' }, proofs: { $sum: 1 } } },
+      { $sort: { proofs: -1 } },
     ]),
-    Payment.findOne({ user: req.user._id }).sort({ createdAt: -1 }).select('status amount count note gateway createdAt reviewedAt'),
+    Payment.findOne({ user: req.user._id }).sort({ createdAt: -1 }).select('status amount currency count note gateway createdAt reviewedAt'),
   ]);
+  const pend = {
+    orders: pending.reduce((n, r) => n + r.count, 0),
+    proofs: pending.reduce((n, r) => n + r.proofs, 0),
+    amount: pending[0]?.amount || 0,
+    currency: pending[0]?._id || pay.currency,
+  };
   res.json({
-    gateway: payConfig.gateway, // 'duitku' (QRIS) atau 'manual' (upload bukti)
+    gateway: pay.gateway, // 'duitku' (QRIS) atau 'manual' (upload bukti)
     methodLabel: payConfig.duitku.methodLabel,
     qris: active ? await qris.qrisPayload(active) : null,
     count,
-    price: Order.PRICE,
-    total: count * Order.PRICE,
+    currency: pay.currency,
+    price: pay.price,
+    total: amountFor(count, pay),
     orders: orders.map((o) => ({ id: String(o._id), code: o.code, createdAt: o.createdAt })),
     // Tujuan transfer
-    account: { method: payConfig.method, number: payConfig.account, name: payConfig.name },
+    account: { method: pay.method, number: pay.account, name: pay.name },
+    binance: pay.binance,
     proofMaxMb: payConfig.proofMaxMb,
     // Bukti bayar yang sedang menunggu verifikasi
-    pending: { orders: pending[0]?.count || 0, amount: pending[0]?.amount || 0, proofs: pending[0]?.proofs || 0 },
+    pending: pend,
     // Bukti bayar terakhir (untuk menampilkan status/alasan ditolak)
     latest: latest
-      ? { status: latest.status, gateway: latest.gateway || 'manual', amount: latest.amount, count: latest.count, note: latest.note, createdAt: latest.createdAt, reviewedAt: latest.reviewedAt }
+      ? { status: latest.status, gateway: latest.gateway || 'manual', amount: latest.amount, currency: latest.currency || 'IDR', count: latest.count, note: latest.note, createdAt: latest.createdAt, reviewedAt: latest.reviewedAt }
       : null,
   });
 });
@@ -85,9 +105,10 @@ function payReply(req, res, { ok = true, status, message, data = {} }) {
   res.redirect('/dashboard');
 }
 
-// User mengirim bukti bayar untuk SEMUA tagihannya saat ini (order belum dibayar). Hanya jika Duitku tidak aktif.
+// User mengirim bukti bayar untuk SEMUA tagihannya saat ini (order belum dibayar).
+// Hanya jika cara bayar user manual (Duitku tidak aktif, atau mata uang user USD).
 router.post('/payments', requireAuth, (req, res, next) => {
-  if (payConfig.gateway === 'duitku') {
+  if (payViewOf(req.user).gateway === 'duitku') {
     return payReply(req, res, { ok: false, status: 409, message: `Pembayaran manual tidak tersedia. Bayar lewat ${payConfig.duitku.methodLabel} di menu Pay.` });
   }
   proofUpload(req, res, async (err) => {
@@ -110,15 +131,17 @@ router.post('/payments', requireAuth, (req, res, next) => {
       try {
         const orders = await Order.find({ payment: paymentId }).select('code').sort({ createdAt: 1 });
         storedName = await saveProof(req.file.buffer);
+        const pay = payViewOf(req.user);
         payment = await Payment.create({
           _id: paymentId,
           user: req.user._id,
           orders: orders.map((o) => o._id),
           codes: orders.map((o) => o.code || ''),
           count: orders.length,
-          price: Order.PRICE,
-          amount: orders.length * Order.PRICE,
-          method: payConfig.method,
+          price: pay.price,
+          amount: amountFor(orders.length, pay),
+          currency: pay.currency,
+          method: pay.method,
           proof: { storedName, originalName: String(req.file.originalname || '').slice(0, 255), mimetype, size: req.file.size },
         });
       } catch (e) {
@@ -133,8 +156,8 @@ router.post('/payments', requireAuth, (req, res, next) => {
 
       payReply(req, res, {
         status: 201,
-        message: `Bukti bayar terkirim. ${formatRupiah(payment.amount)} untuk ${payment.count} order sedang diverifikasi admin.`,
-        data: { payment: { id: String(payment._id), amount: payment.amount, count: payment.count } },
+        message: `Bukti bayar terkirim. ${formatMoney(payment.amount, payment.currency)} untuk ${payment.count} order sedang diverifikasi admin.`,
+        data: { payment: { id: String(payment._id), amount: payment.amount, currency: payment.currency, count: payment.count } },
       });
     } catch (e) {
       next(e);
@@ -152,11 +175,12 @@ const qrisError = (res, e) => {
 // Buat QR untuk semua tagihan saat ini (atau kembalikan QR yang masih berlaku)
 router.post('/payments/qris', requireAuth, async (req, res) => {
   if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Pembayaran QRIS tidak aktif.' });
+  if (payViewOf(req.user).gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Tagihan Anda dalam USD: bayar dengan USDT lewat Binance lalu upload bukti bayar.' });
   try {
     const { payment, created } = await qris.createFor(req.user);
     res.status(created ? 201 : 200).json({
       ok: true,
-      message: created ? `QR ${formatRupiah(payment.amount)} untuk ${payment.count} order siap dibayar.` : 'QR yang masih berlaku ditampilkan.',
+      message: created ? `QR ${formatMoney(payment.amount, payment.currency)} untuk ${payment.count} order siap dibayar.` : 'QR yang masih berlaku ditampilkan.',
       qris: await qris.qrisPayload(payment),
     });
   } catch (e) {

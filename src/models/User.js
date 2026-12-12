@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { CURRENCY_CODES } = require('../utils/money');
 
 // Username: huruf kecil semua, spasi & simbol dihapus (hanya a-z dan 0-9)
 function sanitizeUsername(value) {
@@ -21,6 +22,10 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: ['user', 'admin'], default: 'user' },
     isActive: { type: Boolean, default: true },
+    // Harga per order khusus user ini (null = harga default mata uangnya, lihat src/utils/money.js)
+    price: { type: Number, min: 0, default: null },
+    // Mata uang tagihan user: IDR (bisa QRIS Duitku) atau USD (selalu pembayaran manual)
+    currency: { type: String, enum: CURRENCY_CODES, default: 'IDR' },
     lastLoginAt: { type: Date },
   },
   { timestamps: true }

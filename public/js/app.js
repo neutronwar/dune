@@ -201,3 +201,12 @@ document.querySelectorAll('input[data-username]').forEach((input) => {
     if (clean !== input.value) input.value = clean;
   });
 });
+
+// Form user: placeholder harga default mengikuti mata uang yang dipilih
+document.querySelectorAll('select[data-currency-select]').forEach((select) => {
+  const price = select.form?.querySelector('[data-price-input]');
+  if (!price) return;
+  select.addEventListener('change', () => {
+    price.placeholder = `Default ${select.selectedOptions[0]?.dataset.default || ''}`;
+  });
+});
