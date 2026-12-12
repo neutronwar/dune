@@ -10,6 +10,13 @@ const mongoose = require('mongoose');
 //   ignored   = event selain game_result / tanpa urlCode
 const RESULTS = ['counted', 'duplicate', 'no_order', 'order_done', 'failed', 'ignored'];
 const KEEP_DAYS = 30;
+const RESULT_LABEL = {
+  counted: '+1 dihitung',
+  no_order: 'Order tidak ada',
+  order_done: 'Order sudah selesai',
+  failed: 'Game gagal',
+  ignored: 'Diabaikan',
+};
 
 const webhookEventSchema = new mongoose.Schema(
   {
@@ -49,10 +56,13 @@ const webhookEventSchema = new mongoose.Schema(
 
 webhookEventSchema.index({ server: 1, createdAt: -1 });
 webhookEventSchema.index({ server: 1, 'source.ip': 1, createdAt: -1 });
+webhookEventSchema.index({ result: 1, createdAt: -1 });
+webhookEventSchema.index({ urlCode: 1, createdAt: -1 });
 webhookEventSchema.index({ createdAt: 1 }, { expireAfterSeconds: KEEP_DAYS * 24 * 60 * 60 });
 
 const WebhookEvent = mongoose.model('WebhookEvent', webhookEventSchema);
 WebhookEvent.RESULTS = RESULTS;
 WebhookEvent.KEEP_DAYS = KEEP_DAYS;
+WebhookEvent.RESULT_LABEL = RESULT_LABEL;
 
 module.exports = WebhookEvent;

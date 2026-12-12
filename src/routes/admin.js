@@ -16,8 +16,10 @@ router.use(requireAdmin);
 router.use('/files', require('./files'));
 // Menu Pembayaran (lihat routes/payments.js)
 router.use('/payments', require('./payments'));
-// Menu Server: info server aplikasi (lihat routes/server.js)
+// Menu Server: daftar server API (lihat routes/server.js)
 router.use('/server', require('./server'));
+// Menu History Webhook (lihat routes/webhooks.js)
+router.use('/webhooks', require('./webhooks'));
 
 /* ------------------------------- Helpers ------------------------------- */
 

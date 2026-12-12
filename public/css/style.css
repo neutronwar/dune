@@ -599,3 +599,11 @@ select.select-sm { width: auto; padding: .35rem .6rem; font-size: .85rem; }
 .dispatch-chip.is-queued { background: #fff4d6; color: #8a6100; cursor: help; }
 .badge-processing { background: var(--info-soft); color: var(--info); }
 .remaining-total { display: block; font-size: 1.15rem; font-variant-numeric: tabular-nums; margin-bottom: .2rem; }
+.wh-server-filter { display: flex; flex-direction: column; gap: .25rem; }
+.wh-server-filter select { min-width: 200px; }
+.wh-hint { margin: -.5rem 0 1rem; }
+.tab-count { display: inline-block; min-width: 1.2rem; padding: 0 .35rem; border-radius: 999px; background: #efece4; font-size: .72rem; text-align: center; }
+.tab-count:empty { display: none; }
+@media (max-width: 720px) {
+  .wh-server-filter, .wh-server-filter select { width: 100%; }
+}

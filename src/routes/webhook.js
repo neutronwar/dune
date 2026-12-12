@@ -12,7 +12,7 @@ const express = require('express');
 const Server = require('../models/Server');
 const Order = require('../models/Order');
 const WebhookEvent = require('../models/WebhookEvent');
-const { publishOrder } = require('../realtime');
+const { publish, publishOrder } = require('../realtime');
 
 const router = express.Router();
 const TOKEN_RE = /^[a-f0-9]{48}$/;
@@ -142,6 +142,7 @@ router.post('/:token', jsonBody, async (req, res) => {
   const progress = order ? `${order.clicks ?? 0}/${order.target ?? Order.DEFAULT_TARGET}` : '';
   await WebhookEvent.updateOne({ _id: doc._id }, { $set: { result, order: order ? order._id : null, progress } });
   if (result === 'counted') publishOrder('updated', order);
+  publish('webhook', { type: 'created', id: String(doc._id), server: String(server._id), result }); // menu History Webhook
 
   res.json({
     ok: true,

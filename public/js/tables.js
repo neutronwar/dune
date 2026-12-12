@@ -197,7 +197,7 @@
       wasDown = false;
     };
     es.onerror = () => { setState('off'); wasDown = true; };
-    ['order', 'user', 'file', 'payment'].forEach((channel) =>
+    ['order', 'user', 'file', 'payment', 'webhook'].forEach((channel) =>
       es.addEventListener(channel, (e) => {
         let data;
         try { data = JSON.parse(e.data); } catch { return; }
@@ -328,6 +328,138 @@
       if (channel !== 'order') return;
       if (d.type === 'updated' && d.order) applyOrder(d.order, { bump: true });
       else reload();
+    });
+  }
+
+  /* ------------------------ Admin: history webhook ------------------------ */
+
+  const whTable = document.querySelector('table[data-table="admin-webhooks"]');
+  if (whTable) {
+    let server = whTable.dataset.server || '';
+    let result = whTable.dataset.result || '';
+    const totalEl = document.querySelector('[data-total]');
+    const RESULT = {
+      counted: ['+1 dihitung', 'badge-ok'],
+      no_order: ['Order tidak ada', 'badge-danger'],
+      order_done: ['Order sudah selesai', 'badge-off'],
+      failed: ['Game gagal', 'badge-danger'],
+      ignored: ['Diabaikan', 'badge-off'],
+    };
+    const MATCH = {
+      true: '<span class="badge badge-ok" title="IP pengirim sama dengan host di URL API server">✓ server</span>',
+      false: '<span class="badge badge-warn" title="IP pengirim berbeda dengan host di URL API server">⚠ IP lain</span>',
+    };
+    const resultBadge = (e) => {
+      const [label, cls] = RESULT[e.result] || [e.result, 'badge-off'];
+      const extra = e.resultCode ? ` <small class="muted">${esc(e.message || `code ${e.resultCode}`)}</small>`
+        : e.result === 'ignored' && e.event ? ` <small class="muted">${esc(e.event)}</small>` : '';
+      return `<span class="badge ${cls}">${esc(label)}</span>${extra}`;
+    };
+    const sourceHtml = (s) => {
+      if (!s || !s.ip) return '<span class="muted">–</span>';
+      return `<div class="source-cell"><span class="code-text">${esc(s.ip)}</span>${s.country ? ` <small class="muted">${esc(s.country)}</small>` : ''} ${MATCH[String(s.matchesServer)] || ''}${s.userAgent ? `<small class="muted source-ua" title="${esc(s.userAgent)}">${esc(s.userAgent)}</small>` : ''}</div>`;
+    };
+    const updateCounts = (counts = {}) =>
+      document.querySelectorAll('[data-wh-count]').forEach((el) => {
+        const n = counts[el.dataset.whCount] || 0;
+        el.textContent = n ? n.toLocaleString('id-ID') : '';
+      });
+
+    const ajax = serverAjax('/admin/webhooks/api', () => ({ server, result }));
+    const dt = new DataTable(whTable, baseOptions(whTable, {
+      serverSide: true,
+      searchDelay: 350,
+      pageLength: 25,
+      lengthMenu: [25, 50, 100],
+      order: [[0, 'desc']],
+      language: { ...LANG, emptyTable: 'Belum ada event webhook.', searchPlaceholder: 'Cari code, IGG ID, IP…' },
+      ajax: (data, callback) => ajax(data, (json) => { updateCounts(json.last24h); callback(json); }),
+      columns: [
+        { data: 'at', name: 'createdAt', className: 'nowrap', render: (d, t, e) => html.stack(fmtDate(e.eventTime || d), new Date(e.eventTime || d).toLocaleTimeString('id-ID')) },
+        { data: 'server', orderable: false, render: (s) => (s ? `<a href="/admin/server/${esc(s.id)}">${esc(s.name)}</a>` : '<span class="muted">(dihapus)</span>') },
+        { data: 'source', orderable: false, render: sourceHtml },
+        { data: 'iggId', name: 'iggId', render: (v) => (v ? `<span class="code-text">${esc(v)}</span>` : '<span class="muted">–</span>') },
+        {
+          data: 'urlCode', name: 'urlCode',
+          render: (v) => (v ? `<a href="/admin/orders?q=${encodeURIComponent(v)}" class="code-text" title="Lihat order dengan code ini">${esc(v)}</a>` : '<span class="muted">–</span>'),
+        },
+        { data: 'gems', name: 'gems', className: 'num', render: (v) => (v == null ? '–' : Number(v).toLocaleString('id-ID')) },
+        { data: 'result', name: 'result', render: (r, t, e) => resultBadge(e) },
+        { data: 'progress', orderable: false, render: (v) => esc(v || '–') },
+        { data: null, orderable: false, className: 'actions dt-right', render: (d, t, e) => `<button type="button" class="btn btn-sm" data-wh-detail-btn="${esc(e.id)}">Detail</button>` },
+      ],
+      drawCallback(settings) { if (totalEl) totalEl.textContent = new DataTable.Api(settings).page.info().recordsDisplay.toLocaleString('id-ID'); },
+    }));
+    searchByCode(dt);
+    const reload = debounce(() => dt.ajax.reload(null, false), 400);
+
+    const syncUrl = () => {
+      const q = new URLSearchParams();
+      if (server) q.set('server', server);
+      if (result) q.set('result', result);
+      history.replaceState(null, '', q.toString() ? `?${q}` : window.location.pathname);
+    };
+    document.querySelectorAll('[data-wh-result]').forEach((tab) =>
+      tab.addEventListener('click', (e) => {
+        e.preventDefault();
+        result = tab.dataset.whResult;
+        document.querySelectorAll('[data-wh-result]').forEach((t) => t.classList.toggle('active', t === tab));
+        syncUrl();
+        dt.ajax.reload();
+      })
+    );
+    document.querySelector('[data-wh-server]')?.addEventListener('change', (e) => {
+      server = e.target.value;
+      syncUrl();
+      dt.ajax.reload();
+    });
+
+    // Detail event
+    const dlg = document.getElementById('wh-dialog');
+    const box = dlg.querySelector('[data-wh-detail]');
+    const kv = (rows) => `<dl class="kv">${rows.filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl>`;
+    whTable.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-wh-detail-btn]');
+      if (!btn) return;
+      box.innerHTML = '<p class="muted">Memuat…</p>';
+      dlg.showModal();
+      try {
+        const d = await api('GET', `/admin/webhooks/api/${btn.dataset.whDetailBtn}`);
+        const s = d.source || {};
+        box.innerHTML = `
+          <div class="data-block">
+            ${kv([
+              ['Diterima', esc(fmtDateTime(d.at))],
+              ['Waktu event', d.eventTime ? esc(fmtDateTime(d.eventTime)) : ''],
+              ['Server', d.server ? `<a href="/admin/server/${esc(d.server.id)}">${esc(d.server.name)}</a>` : '(dihapus)'],
+              ['Event', esc(d.event || '–')],
+              ['Hasil', resultBadge(d)],
+              ['Order', d.order ? `<a href="/admin/orders?q=${encodeURIComponent(d.order.code || '')}" class="code-text">${esc(d.order.code || d.order.id)}</a> · ${esc(STATUS_LABEL[d.order.status] || d.order.status)} · ${esc(`${d.order.clicks}/${d.order.target}`)}` : ''],
+              ['Progres saat itu', esc(d.progress)],
+              ['IGG ID', esc(d.iggId)],
+              ['Code', esc(d.urlCode)],
+              ['Gems', d.gems == null ? '' : esc(Number(d.gems).toLocaleString('id-ID'))],
+            ])}
+            ${d.text ? `<div class="data-sub"><h3>Pesan</h3><pre class="json-raw">${esc(d.text)}</pre></div>` : ''}
+            <div class="data-sub"><h3>Asal request</h3>${kv([
+              ['IP pengirim', s.ip ? `<span class="code-text">${esc(s.ip)}</span> ${MATCH[String(s.matchesServer)] || ''}` : '–'],
+              ['Negara', esc(s.country)],
+              ['User-Agent', esc(s.userAgent)],
+              ['CF-Connecting-IP', esc(s.cfIp)],
+              ['X-Forwarded-For', esc(s.forwardedFor)],
+              ['Koneksi dari', esc(s.remoteAddress)],
+            ])}</div>
+            <div class="data-sub"><h3>Payload</h3><pre class="json-raw">${esc(typeof d.payload === 'string' ? d.payload : JSON.stringify(d.payload, null, 2))}</pre></div>
+          </div>`;
+      } catch (err) {
+        box.innerHTML = `<div class="alert alert-error">${esc(err.message)}</div>`;
+      }
+    });
+
+    live.on((channel, d) => {
+      if (channel === 'resync') return reload();
+      if (channel === 'webhook' && (!server || d.server === server)) reload();
     });
   }
 

@@ -66,6 +66,7 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 - Semua event tercatat di halaman detail server (hasil: +1 dihitung, order tidak ada, order sudah selesai, game gagal, diabaikan) dan dihapus otomatis setelah 30 hari.
 - Asal tiap request dicatat: IP pengirim, User-Agent, negara (`CF-IPCountry`), header `X-Forwarded-For` / `CF-Connecting-IP`, dan alamat koneksi langsung. IP dicocokkan dengan host di URL API server (di-resolve lewat DNS): **✓ server** jika sama, **⚠ IP lain** jika berbeda. Ringkasan sumber per IP (24 jam) tampil di atas log; arahkan kursor ke sumber untuk detail header.
 - IP pengirim: tanpa proxy dipakai alamat koneksi langsung. Dengan `NODE_ENV=production` (`trust proxy` aktif) IP diambil dari `X-Forwarded-For`, atau `CF-Connecting-IP` jika lewat Cloudflare. Jangan jalankan production tanpa reverse proxy, karena header itu bisa dipalsukan pengirim.
+- Menu **🪝 Webhook** (`/admin/webhooks`): history semua event dari semua server, diperbarui realtime. Filter per server dan per hasil (tab menampilkan jumlah 24 jam terakhir), cari berdasarkan code (atau tempel link order), IGG ID, IP, atau teks pesan, urutkan per kolom. Tombol **Detail** menampilkan payload mentah, asal request (IP, User-Agent, header proxy), dan order terkait; klik code untuk membuka order-nya.
 - Link diamankan oleh token di URL: jaga kerahasiaannya. **Buat link baru** membuat link lama langsung tidak berlaku.
 
 **Username**
@@ -121,7 +122,7 @@ src/
   config/db.js         # koneksi MongoDB
   models/              # User, Order, Payment, File, Server, WebhookEvent
   middleware/auth.js   # loadUser, requireAuth, requireAdmin, guestOnly
-  routes/              # auth.js, admin.js, files.js, payments.js, server.js, webhook.js, user.js
+  routes/              # auth.js, admin.js, files.js, payments.js, server.js, webhook.js, webhooks.js, user.js
   utils/helpers.js     # label status, helper pencarian, dll.
   views/               # template EJS (admin/, user/, auth/, partials/)
 public/                # CSS & JS (js/tables.js = semua DataTables + realtime)

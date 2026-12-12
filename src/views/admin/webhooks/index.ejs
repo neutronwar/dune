@@ -1,0 +1,41 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <h1>History Webhook <span class="live" data-live>Live</span></h1>
+    <p class="muted"><span data-total>–</span> event ditemukan · log disimpan <%= keepDays %> hari</p>
+  </div>
+  <label class="wh-server-filter">
+    <span class="muted small">Server</span>
+    <select data-wh-server aria-label="Filter server">
+      <option value="">Semua server</option>
+      <% servers.forEach((s) => { %>
+        <option value="<%= s.id %>" <%= server === s.id ? 'selected' : '' %>><%= s.name %></option>
+      <% }) %>
+    </select>
+  </label>
+</div>
+
+<nav class="tabs">
+  <a href="/admin/webhooks" data-wh-result="" class="<%= !result ? 'active' : '' %>">Semua</a>
+  <% Object.entries(results).forEach(([key, label]) => { %>
+    <a href="/admin/webhooks?result=<%= key %>" data-wh-result="<%= key %>" class="<%= result === key ? 'active' : '' %>"><%= label %> <span class="tab-count" data-wh-count="<%= key %>"></span></a>
+  <% }) %>
+</nav>
+<p class="muted small wh-hint">Angka di tab = jumlah 24 jam terakhir. Cari berdasarkan code (atau tempel link order), IGG ID, IP, atau teks pesan.</p>
+
+<div class="card table-card">
+  <table class="table" data-table="admin-webhooks" data-server="<%= server %>" data-result="<%= result %>">
+    <thead><tr><th>Waktu</th><th>Server</th><th>Sumber</th><th>IGG ID</th><th>Code</th><th>Gems</th><th>Hasil</th><th>Progres</th><th class="actions-col"></th></tr></thead>
+  </table>
+</div>
+
+<dialog id="wh-dialog" class="dialog dialog-wide">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2>Detail event</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div data-wh-detail></div>
+  </div>
+</dialog>
+<%- include('../../partials/admin-end') %>
