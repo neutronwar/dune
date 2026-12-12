@@ -152,4 +152,29 @@ function jobIdOf(data) {
   return v === undefined || v === null || typeof v === 'object' ? '' : String(v).slice(0, 100);
 }
 
-module.exports = { ...api, call, remainingCount, inProgressCount, jobIdOf, ServerApiError, TIMEOUT_MS };
+/**
+ * Status satu job dari balasan GET /api/jobs/:id (bentuknya bebas):
+ * - field status/state/phase/result (di level atas atau di dalam "job"/"data") berisi teks seperti
+ *   running/queued/pending -> 'running', done/completed/finished/failed/cancelled -> 'finished'
+ * - atau boolean done/finished/completed (true -> 'finished') / running/active/busy (true -> 'running')
+ * Mengembalikan null jika tidak bisa dipastikan. ("ok"/"success" tidak dipakai: sering berarti request-nya berhasil.)
+ */
+const FINISHED_WORDS = /^(done|complete|completed|finish|finished|succeeded|failed|failure|fail|error|errored|cancel|cancelled|canceled|stopped|stop|ended|end|aborted|killed|timeout|timed_out|expired|exited|closed)$/;
+const RUNNING_WORDS = /^(running|run|queued|queue|pending|waiting|wait|processing|process|in_progress|inprogress|started|start|active|busy|playing|working|created|new|scheduled|retrying)$/;
+function jobState(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  for (const obj of [data.job, data.data, data]) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+    for (const k of ['status', 'state', 'phase', 'result']) {
+      const v = typeof obj[k] === 'string' ? obj[k].trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
+      if (FINISHED_WORDS.test(v)) return 'finished';
+      if (RUNNING_WORDS.test(v)) return 'running';
+    }
+    for (const k of ['done', 'finished', 'completed', 'isDone', 'isFinished']) if (obj[k] === true) return 'finished';
+    for (const k of ['running', 'active', 'busy', 'inProgress', 'isRunning']) if (obj[k] === true) return 'running';
+    for (const k of ['done', 'finished', 'completed']) if (obj[k] === false) return 'running';
+  }
+  return null;
+}
+
+module.exports = { ...api, call, remainingCount, inProgressCount, jobIdOf, jobState, ServerApiError, TIMEOUT_MS };

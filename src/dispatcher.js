@@ -5,17 +5,23 @@
 //   - tidak sedang memproses order: tidak memegang job yang masih berjalan, dan inProgress dari server = 0,
 //   - punya remaining > 0 (GET /api/remaining?list=0); remaining terbanyak didahulukan.
 //
-// Job dianggap masih berjalan selama: baru dikirim (< GRACE_MS), atau server melaporkan inProgress > 0.
-// Jika server sudah diam (inProgress 0) tapi order belum mencapai target, job dianggap selesai dan order
-// dikirim lagi sebagai job baru (ke server mana pun yang kosong). Jika MAX_IDLE_JOBS job berturut-turut selesai
-// tanpa menambah progres, pengiriman ulang dihentikan (dispatch.status = stalled) agar tidak berputar terus.
-// Jika server tidak melaporkan inProgress, server dianggap sibuk sampai order Selesai/Dibatalkan/dihapus.
+// Satu order satu job: order dikirim sekali, lalu dipegang server itu sampai job-nya BENAR-BENAR selesai.
+// Tidak ada pengiriman ulang otomatis (job ke-2) walau order belum mencapai target. Job dianggap masih berjalan selama:
+//   - baru dikirim (< GRACE_MS), atau server melaporkan inProgress > 0, atau
+//   - GET /api/jobs/:id melaporkan job masih berjalan (running/queued/pending/...), atau
+//   - status job tidak terbaca dan server belum diam terus-menerus selama IDLE_DONE_MS (progres order yang bertambah
+//     lewat webhook mengulang hitungan diam).
+// Jika /api/jobs/:id melaporkan job selesai (done/completed/failed/...), job dianggap selesai setelah server terlihat diam
+// selama IDLE_CONFIRM_MS. Jika server tidak melaporkan inProgress dan status job tidak terbaca, server dianggap sibuk
+// sampai order Selesai/Dibatalkan/dihapus.
+// Job selesai tapi order belum mencapai target: order ditandai "Job selesai" (dispatch.status = done) dan server dilepas.
+// Job baru hanya dikirim jika diminta (Kirim ulang dari admin, atau user lapor kurang); permintaan selama job masih
+// berjalan disimpan (dispatch.resend) dan baru dikirim setelah job itu benar-benar selesai.
 //
 // Pencegahan proses ganda (satu server hanya memproses satu job):
 //   - sebelum mengirim, remaining server dicek ulang tanpa cache dan harus inProgress = 0 (atau tidak dilaporkan);
 //   - server yang baru dikirimi job (< GRACE_MS) tetap dianggap sibuk walau ordernya sudah Selesai/Dibatalkan/dihapus;
-//   - job baru dianggap selesai hanya jika server terlihat diam dua kali berturut-turut, berjarak >= IDLE_CONFIRM_MS;
-//   - "Kirim ke server" pada order yang sedang dipegang server tidak melepasnya: order dikirim lagi setelah job berjalan selesai.
+//   - "Kirim ulang" pada order yang sedang dipegang server tidak melepasnya: order dikirim lagi setelah job selesai.
 //
 // Satu order satu server: setelah pertama kali berhasil dikirim, order terikat ke server itu (dispatch.assignedServer).
 // Job berikutnya hanya dikirim ke server yang sama; jika server itu sibuk/offline/remaining habis, order menunggu.
@@ -32,15 +38,16 @@ const INTERVAL_MS = 30 * 1000;
 const REMAINING_TTL_MS = 15 * 1000; // hasil cek remaining dipakai ulang selama ini
 const COOLDOWN_MS = 60 * 1000; // server yang gagal dihubungi dilewati selama ini
 const GRACE_MS = Math.max(1, parseInt(process.env.DISPATCH_GRACE_SECONDS, 10) || 90) * 1000; // job baru dianggap berjalan selama ini
-const MAX_IDLE_JOBS = Math.max(1, parseInt(process.env.DISPATCH_MAX_IDLE_JOBS, 10) || 3);
-const IDLE_CONFIRM_MS = 15 * 1000; // server harus terlihat diam selama ini sebelum job dianggap selesai
+// Status job tidak terbaca: server harus diam terus-menerus selama ini sebelum job dianggap selesai
+const IDLE_DONE_MS = Math.max(30, parseInt(process.env.DISPATCH_IDLE_DONE_SECONDS, 10) || 300) * 1000;
+const IDLE_CONFIRM_MS = 15 * 1000; // /api/jobs/:id bilang selesai: server harus terlihat diam selama ini
 const HELD = ['sending', 'sent'];
 const log = (...a) => console.log('[dispatch]', ...a);
 
 const remainingCache = new Map(); // serverId -> { count, inProgress, error, until }
 const cooldown = new Map(); // serverId -> { until, error }
 const lastSend = new Map(); // serverId -> waktu job terakhir dikirim (tetap ada walau order selesai/dihapus)
-const idleSince = new Map(); // orderId -> pertama kali server pemegangnya terlihat diam
+const idleSince = new Map(); // orderId -> { at, clicks }: pertama kali server pemegangnya terlihat diam, dan progres saat itu
 
 const notify = (order) => publish('order', { type: 'dispatch', order: { id: String(order._id), user: String(order.user?._id || order.user) } });
 
@@ -49,7 +56,7 @@ function queueSet() {
   return {
     dispatch: {
       status: 'queued', server: null, assignedServer: null, queuedAt: new Date(), sentAt: null, jobId: '', response: '',
-      attempts: 0, lastError: '', sends: 0, clicksAtSend: 0, idleJobs: 0,
+      attempts: 0, lastError: '', sends: 0, clicksAtSend: 0, idleJobs: 0, resend: false,
     },
   };
 }
@@ -58,16 +65,16 @@ async function queue(orderId) {
   const current = await Order.findOne({ _id: orderId, status: { $in: ACTIVE } });
   if (!current) return null;
 
-  // Job order ini masih berjalan di server (baru dikirim, atau server melaporkan inProgress > 0): jangan dilepas,
-  // bisa terproses dobel. Cukup reset hitungan job tanpa progres; reviewHeld mengirimnya lagi setelah job selesai.
-  if (HELD.includes(current.dispatch?.status) && (await jobRunning(current))) {
+  // Order ini masih dipegang server: jangan dilepas (job bisa saja masih berjalan walau server sesaat terlihat diam,
+  // lalu terproses dobel). Cukup tandai minta kirim ulang; reviewHeld mengirimnya setelah job benar-benar selesai.
+  if (HELD.includes(current.dispatch?.status)) {
     const held = await Order.findOneAndUpdate(
       { _id: current._id, status: { $in: ACTIVE }, 'dispatch.status': { $in: HELD } },
-      { $set: { 'dispatch.idleJobs': 0, 'dispatch.lastError': '' } },
+      { $set: { 'dispatch.resend': true, 'dispatch.lastError': '' } },
       { returnDocument: 'after' }
     );
     if (held) {
-      log(`order ${held.code || held._id} masih diproses server, dikirim lagi setelah job berjalan selesai (${held.clicks || 0}/${held.target})`);
+      log(`order ${held.code || held._id} masih dipegang server, job baru dikirim setelah job berjalan benar-benar selesai (${held.clicks || 0}/${held.target})`);
       notify(held);
       kick();
       return held;
@@ -97,14 +104,15 @@ function assignedOf(order) {
   return d.assignedServer || ((d.sends || 0) > 0 && d.server) || null;
 }
 
-// Apakah job order yang dipegang server masih berjalan
-async function jobRunning(order) {
-  if (order.dispatch.status === 'sending') return true;
-  if (Date.now() - new Date(order.dispatch.sentAt || 0).getTime() < GRACE_MS) return true;
-  const server = await Server.findById(order.dispatch.server).select('+apiKey');
-  if (!server) return false;
-  const r = await remainingOf(server, { fresh: true });
-  return r.inProgress > 0;
+// Status job di server dari GET /api/jobs/:id: 'running' | 'finished' | null (tidak terbaca)
+async function jobStateOf(server, jobId) {
+  if (!jobId) return null;
+  try {
+    const { data } = await serverApi.job(server, jobId);
+    return serverApi.jobState(data);
+  } catch {
+    return null;
+  }
 }
 
 async function remainingOf(server, { fresh = false } = {}) {
@@ -132,8 +140,8 @@ const coolingDown = (id) => (cooldown.get(id)?.until || 0) > Date.now();
 const recentlySent = (id) => Date.now() - (lastSend.get(id) || 0) < GRACE_MS;
 
 /**
- * Periksa order yang sedang dipegang server. Job yang sudah selesai di server (server diam) tapi ordernya belum
- * mencapai target: antrekan lagi, atau tandai macet jika sudah beberapa job tanpa progres.
+ * Periksa order yang sedang dipegang server. Order tetap dipegang selama job-nya masih berjalan. Job yang benar-benar
+ * selesai: kirim job baru hanya jika diminta (dispatch.resend), selain itu tandai "Job selesai" dan lepas servernya.
  * Mengembalikan Set id server yang masih sibuk.
  */
 async function reviewHeld(serversById) {
@@ -160,40 +168,49 @@ async function reviewHeld(serversById) {
     }
     // Dibaca langsung dari server (tanpa cache): angka lama bisa membuat job dianggap selesai/berjalan padahal tidak
     const r = await remainingOf(server, { fresh: true });
-    if (r.unreachable || r.inProgress === null || r.inProgress > 0) {
+    if (r.unreachable || r.inProgress > 0) {
       // Masih berjalan, atau tidak bisa dipastikan: biarkan server memegang order ini
       idleSince.delete(oid);
       busy.add(sid);
       continue;
     }
-    // Diam sesaat (mis. jeda antar langkah job) belum tentu selesai: tunggu konfirmasi pengecekan berikutnya
-    if (!idleSince.has(oid)) idleSince.set(oid, Date.now());
-    if (Date.now() - idleSince.get(oid) < IDLE_CONFIRM_MS) {
+    const state = await jobStateOf(server, order.dispatch.jobId);
+    if (state === 'running' || (r.inProgress === null && state !== 'finished')) {
+      idleSince.delete(oid);
       busy.add(sid);
-      wakeIn(IDLE_CONFIRM_MS - (Date.now() - idleSince.get(oid)) + 500);
+      continue;
+    }
+    // Diam sesaat (mis. jeda antar game) belum tentu selesai: server harus diam terus-menerus. Progres yang bertambah
+    // (hasil game masuk lewat webhook) berarti job masih jalan, hitungan diam diulang.
+    const need = state === 'finished' ? IDLE_CONFIRM_MS : IDLE_DONE_MS;
+    const clicks = order.clicks || 0;
+    const idle = idleSince.get(oid);
+    if (!idle || idle.clicks !== clicks) idleSince.set(oid, { at: Date.now(), clicks });
+    const idleFor = Date.now() - idleSince.get(oid).at;
+    if (idleFor < need) {
+      busy.add(sid);
+      wakeIn(need - idleFor + 500);
       continue;
     }
     idleSince.delete(oid);
 
-    // Server diam: job selesai, order belum mencapai target
-    const progressed = (order.clicks || 0) > (order.dispatch.clicksAtSend || 0);
-    const idleJobs = progressed ? 0 : (order.dispatch.idleJobs || 0) + 1;
-    if (idleJobs >= MAX_IDLE_JOBS) {
+    // Job benar-benar selesai, order belum mencapai target
+    const how = state === 'finished' ? 'menurut /api/jobs' : `server diam ${Math.round(need / 60000)} menit`;
+    if (order.dispatch.resend) {
+      await requeue(order, '');
+      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} selesai di ${server.name} (${how}, ${clicks}/${order.target}), kirim job baru sesuai permintaan`);
+    } else {
       await Order.updateOne(
-        { _id: order._id, 'dispatch.status': 'sent' },
+        { _id: order._id, 'dispatch.status': 'sent', 'dispatch.resend': { $ne: true } },
         {
           $set: {
-            'dispatch.status': 'stalled',
-            'dispatch.idleJobs': idleJobs,
-            'dispatch.lastError': `${idleJobs} job di ${server.name} selesai tanpa menambah progres (${order.clicks || 0}/${order.target}). Cek server lalu klik Kirim ulang.`,
+            'dispatch.status': 'done',
+            'dispatch.lastError': `Job${order.dispatch.jobId ? ` ${order.dispatch.jobId}` : ''} selesai di ${server.name} dengan progres ${clicks}/${order.target}. Klik Kirim ulang untuk mengirim job baru.`,
           },
         }
       );
-      log(`order ${order.code || order._id} macet: ${idleJobs} job tanpa progres di ${server.name}`);
+      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} selesai di ${server.name} (${how}, ${clicks}/${order.target}), tidak dikirim ulang otomatis`);
       notify(order);
-    } else {
-      await requeue(order, '', { idleJobs });
-      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} selesai di ${server.name} (${order.clicks || 0}/${order.target}), kirim job baru`);
     }
   }
   return busy;
@@ -201,7 +218,7 @@ async function reviewHeld(serversById) {
 
 // Kembalikan order ke antrean (urutan antrean lama tetap, jadi didahulukan). Server tetapnya dipertahankan,
 // kecuali release (server dihapus).
-async function requeue(order, lastError, { idleJobs, release = false } = {}) {
+async function requeue(order, lastError, { release = false } = {}) {
   await Order.updateOne(
     { _id: order._id, 'dispatch.status': order.dispatch.status },
     {
@@ -210,7 +227,7 @@ async function requeue(order, lastError, { idleJobs, release = false } = {}) {
         'dispatch.server': null,
         'dispatch.assignedServer': release ? null : assignedOf(order),
         'dispatch.lastError': lastError,
-        ...(idleJobs !== undefined ? { 'dispatch.idleJobs': idleJobs } : {}),
+        'dispatch.resend': false,
       },
     }
   );
@@ -372,7 +389,7 @@ async function start() {
 async function overview() {
   const [queuedCount, stalledCount, holding] = await Promise.all([
     Order.countDocuments({ 'dispatch.status': 'queued', status: { $in: ACTIVE } }),
-    Order.countDocuments({ 'dispatch.status': 'stalled', status: { $in: ACTIVE } }),
+    Order.countDocuments({ 'dispatch.status': { $in: ['stalled', 'done'] }, status: { $in: ACTIVE } }),
     Order.find({ 'dispatch.status': { $in: ['sending', 'sent'] }, status: { $in: ACTIVE } }).select('code clicks target status dispatch'),
   ]);
   const byServer = {};
@@ -386,6 +403,7 @@ async function overview() {
       dispatchStatus: o.dispatch.status,
       jobId: o.dispatch.jobId,
       sends: o.dispatch.sends || 0,
+      resend: Boolean(o.dispatch.resend),
       sentAt: o.dispatch.sentAt,
     };
   });

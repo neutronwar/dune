@@ -38,13 +38,13 @@ const orderSchema = new mongoose.Schema(
     // Pengiriman otomatis ke server API (menu Server), lihat src/dispatcher.js
     //   queued  = menunggu server yang punya remaining & sedang kosong
     //   sending = sedang dikirim (POST /api/link)
-    //   sent    = sudah diterima server; selama server masih memproses (inProgress > 0) order dipegang server itu.
-    //             Jika server sudah diam tapi order belum mencapai target, order dikirim lagi sebagai job baru.
-    //   stalled = berhenti dikirim ulang karena beberapa job selesai tanpa menambah progres (perlu dicek admin)
+    //   sent    = sudah diterima server; order dipegang server itu sampai job-nya benar-benar selesai.
+    //   done    = job selesai tapi order belum mencapai target; tidak dikirim ulang otomatis (klik Kirim ulang)
+    //   stalled = (versi lama) berhenti dikirim ulang karena beberapa job selesai tanpa menambah progres
     dispatch: {
       type: new mongoose.Schema(
         {
-          status: { type: String, enum: ['queued', 'sending', 'sent', 'stalled'], default: 'queued' },
+          status: { type: String, enum: ['queued', 'sending', 'sent', 'done', 'stalled'], default: 'queued' },
           server: { type: mongoose.Schema.Types.ObjectId, ref: 'Server', default: null },
           // Server tetap order ini: diisi saat pertama kali berhasil dikirim. Job berikutnya (kirim ulang, lapor kurang,
           // Kirim ulang dari admin) hanya dikirim ke server ini, tidak ke server lain. Dilepas hanya jika server dihapus.
@@ -56,7 +56,8 @@ const orderSchema = new mongoose.Schema(
           attempts: { type: Number, default: 0 }, // jumlah percobaan kirim yang gagal
           sends: { type: Number, default: 0 }, // jumlah job yang sudah dikirim untuk order ini
           clicksAtSend: { type: Number, default: 0 }, // progres saat job terakhir dikirim
-          idleJobs: { type: Number, default: 0 }, // job berturut-turut yang selesai tanpa menambah progres
+          idleJobs: { type: Number, default: 0 }, // (versi lama, tidak dipakai lagi)
+          resend: { type: Boolean, default: false }, // Kirim ulang diminta saat job masih berjalan: job baru dikirim setelah job itu selesai
           lastError: { type: String, default: '' },
         },
         { _id: false }

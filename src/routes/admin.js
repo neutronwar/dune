@@ -60,6 +60,7 @@ const orderRow = (o) => ({
       jobId: o.dispatch.jobId || '',
       attempts: o.dispatch.attempts || 0,
       sends: o.dispatch.sends || 0,
+      resend: Boolean(o.dispatch.resend),
       lastError: o.dispatch.lastError || '',
       sentAt: o.dispatch.sentAt || null,
     }
@@ -330,7 +331,9 @@ router.post('/orders/:id/dispatch', async (req, res) => {
   }
   const pinned = order.dispatch && (order.dispatch.assignedServer || order.dispatch.server);
   reply(req, res, {
-    message: pinned ? 'Order akan dikirim lagi ke server yang sama setelah server itu kosong.' : 'Order masuk antrean dan akan dikirim ke server yang kosong.',
+    message: order.dispatch?.resend
+      ? 'Job order ini masih berjalan di server. Job baru dikirim setelah job itu benar-benar selesai.'
+      : pinned ? 'Order akan dikirim lagi ke server yang sama setelah server itu kosong.' : 'Order masuk antrean dan akan dikirim ke server yang kosong.',
     redirect: back,
   });
 });

@@ -198,7 +198,7 @@
         return h('div', { class: 'cell-stack' },
           h('span', { class: 'badge badge-processing', text: o.dispatchStatus === 'sending' ? 'Mengirim…' : 'Memproses' }), h('br'),
           h('span', { class: 'code-text', text: o.code || '–' }),
-          h('small', { class: 'muted', text: ` ${o.clicks ?? 0}/${o.target ?? 10}${o.jobId ? ` · job ${o.jobId}` : ''}${o.sends > 1 ? ` · kirim ke-${o.sends}` : ''}` }));
+          h('small', { class: 'muted', text: ` ${o.clicks ?? 0}/${o.target ?? 10}${o.jobId ? ` · job ${o.jobId}` : ''}${o.resend ? ' · kirim ulang setelah selesai' : ''}` }));
       }
       if (s.cooldown) return h('div', { class: 'cell-stack' }, h('span', { class: 'badge badge-danger', text: 'Gagal kirim' }), h('br'), h('small', { class: 'error-text', text: s.cooldown }));
       const c = s.check;
