@@ -67,7 +67,7 @@ const orderRow = (o) => ({
     : null,
 });
 
-const userRow = (u, selfId) => ({
+const userRow = (u, selfId, bill) => ({
   id: String(u._id),
   name: u.name,
   username: u.username,
@@ -76,7 +76,24 @@ const userRow = (u, selfId) => ({
   createdAt: u.createdAt,
   lastLoginAt: u.lastLoginAt || null,
   isSelf: String(u._id) === String(selfId),
+  // Tagihan: order belum dibayar (tidak dibatalkan) x Order.PRICE; pending = bukti bayar menunggu verifikasi
+  ...(bill ? { unpaidCount: bill.unpaid, unpaidTotal: bill.unpaid * Order.PRICE, pendingCount: bill.pending } : {}),
 });
+
+// Jumlah order belum dibayar & menunggu verifikasi per user: Map userId -> { unpaid, pending }
+async function billsOf(userIds) {
+  const rows = await Order.aggregate([
+    { $match: { user: { $in: userIds }, paymentStatus: { $in: ['unpaid', 'pending'] }, status: { $ne: 'cancelled' } } },
+    {
+      $group: {
+        _id: '$user',
+        unpaid: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'unpaid'] }, 1, 0] } },
+        pending: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'pending'] }, 1, 0] } },
+      },
+    },
+  ]);
+  return new Map(rows.map((r) => [String(r._id), { unpaid: r.unpaid, pending: r.pending }]));
+}
 
 /* ------------------------------ Dashboard ------------------------------ */
 
@@ -155,7 +172,12 @@ router.get('/api/users', async (req, res) => {
     User.countDocuments(filter),
     User.find(filter).sort(p.sort).skip(p.start).limit(p.length),
   ]);
-  res.json({ draw: p.draw, recordsTotal, recordsFiltered, data: users.map((u) => userRow(u, req.user._id)) });
+  const bills = await billsOf(users.map((u) => u._id));
+  const none = { unpaid: 0, pending: 0 };
+  res.json({
+    draw: p.draw, recordsTotal, recordsFiltered,
+    data: users.map((u) => userRow(u, req.user._id, bills.get(String(u._id)) || none)),
+  });
 });
 
 router.get('/users/new', (req, res) => {

@@ -518,7 +518,7 @@
       serverSide: true,
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
-      order: [[3, 'desc']],
+      order: [[4, 'desc']],
       language: { ...LANG, searchPlaceholder: 'Cari nama atau username…' },
       ajax: serverAjax('/admin/api/users', () => ({ role: roleFilter ? roleFilter.value : '' })),
       columns: [
@@ -531,6 +531,14 @@
         {
           data: 'isActive', name: 'isActive',
           render: (a) => `<span class="badge ${a ? 'badge-ok' : 'badge-off'}">${a ? 'Aktif' : 'Nonaktif'}</span>`,
+        },
+        {
+          data: 'unpaidTotal', orderable: false,
+          render: (v, t, u) => {
+            const pending = u.pendingCount ? `${u.pendingCount} menunggu verifikasi` : '';
+            if (!v) return pending ? html.stack('<span class="muted">Rp0</span>', pending) : '<span class="muted">Rp0</span>';
+            return html.stack(`<strong class="money due">${rupiah(v)}</strong>`, `${u.unpaidCount} order${pending ? ` · ${pending}` : ''}`);
+          },
         },
         { data: 'createdAt', name: 'createdAt', render: fmtDate },
         { data: 'lastLoginAt', name: 'lastLoginAt', render: fmtDate },
@@ -566,7 +574,7 @@
       } catch (err) { toast(err.message, 'error'); }
     });
 
-    live.on((channel) => { if (channel === 'user' || channel === 'resync') reload(); });
+    live.on((channel) => { if (['user', 'order', 'payment', 'resync'].includes(channel)) reload(); });
   }
 
   /* ------------------------- Admin: tabel files ------------------------- */
