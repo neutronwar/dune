@@ -31,7 +31,7 @@
       <small class="muted field-hint" data-server-key-hint>Dikirim sebagai header X-API-Key. Disimpan di server, tidak pernah ditampilkan ke browser.</small>
     </label>
     <label class="check"><input type="checkbox" name="autoDispatch" checked> Terima order otomatis</label>
-    <small class="muted field-hint form-hint">Order baru dikirim (POST /api/link) ke server yang punya remaining dan sedang tidak memproses order.</small>
+    <small class="muted field-hint form-hint">Order baru dikirim (POST /api/link) ke server yang sedang tidak memproses order (remaining 0 tetap dikirimi; remaining terbanyak didahulukan).</small>
     <div class="form-actions">
       <button type="button" class="btn btn-ghost" data-close>Batal</button>
       <button class="btn btn-primary" data-server-submit>Simpan</button>

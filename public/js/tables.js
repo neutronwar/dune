@@ -102,7 +102,7 @@
       if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Mengirim ke ${esc(d.server || 'server')}…</span>`;
       const fail = d.attempts ? ` · gagal ${d.attempts}×` : '';
       if (d.assignedServer) return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || `Order ini hanya dikirim ke ${d.assignedServer}: menunggu server itu kosong`)}">⏳ Menunggu ${esc(d.assignedServer)}${fail}</span>`;
-      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Menunggu server yang punya remaining dan sedang kosong')}">⏳ Antre server${fail}</span>`;
+      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Menunggu server yang sedang kosong')}">⏳ Antre server${fail}</span>`;
     },
   };
 
@@ -245,7 +245,7 @@
             const active = ['pending', 'processing'].includes(o.status);
             const canSend = active && (!o.dispatch || ['sent', 'done', 'stalled'].includes(o.dispatch.status) && !o.dispatch.resend);
             const send = canSend
-              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? `Kirim lagi ke ${esc(o.dispatch.assignedServer || o.dispatch.server)} (order tidak dipindah ke server lain)` : 'Kirim order ini ke server yang punya remaining dan sedang kosong'}">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
+              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? `Kirim lagi ke ${esc(o.dispatch.assignedServer || o.dispatch.server)} (order tidak dipindah ke server lain)` : 'Kirim order ini ke server yang sedang kosong'}">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
               : '';
             return `${send}<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Hapus</button>`;
           },

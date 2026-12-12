@@ -36,7 +36,7 @@ const orderSchema = new mongoose.Schema(
     },
     reportCount: { type: Number, default: 0, min: 0 },
     // Pengiriman otomatis ke server API (menu Server), lihat src/dispatcher.js
-    //   queued  = menunggu server yang punya remaining & sedang kosong
+    //   queued  = menunggu server yang sedang kosong
     //   sending = sedang dikirim (POST /api/link)
     //   sent    = sudah diterima server; order dipegang server itu sampai job-nya benar-benar selesai.
     //   done    = job selesai tapi order belum mencapai target; tidak dikirim ulang otomatis (klik Kirim ulang)

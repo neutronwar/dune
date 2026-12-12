@@ -203,7 +203,7 @@
       if (s.cooldown) return h('div', { class: 'cell-stack' }, h('span', { class: 'badge badge-danger', text: 'Gagal kirim' }), h('br'), h('small', { class: 'error-text', text: s.cooldown }));
       const c = s.check;
       if (!c || !c.ok) return h('span', { class: 'muted', text: 'Tidak terjangkau' });
-      if (c && c.ok && c.remainingCount === 0) return h('span', { class: 'badge badge-off', text: 'Remaining habis' });
+      if (c && c.ok && c.remainingCount === 0) return h('span', { class: 'badge badge-off', text: 'Remaining habis', title: 'Remaining 0: server ini tetap dikirimi order, tetapi server dengan remaining lebih banyak didahulukan.' });
       if (c && c.ok && c.remainingCount === null && !c.remainingError) return h('span', { class: 'badge badge-warn', text: 'Remaining tidak terbaca', title: 'Jumlah remaining tidak bisa dibaca dari /api/remaining?list=0, jadi server ini tidak dikirimi order.' });
       return h('span', { class: 'badge badge-ok', text: 'Siap terima order' });
     };
