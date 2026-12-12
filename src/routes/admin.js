@@ -7,7 +7,7 @@ const { requireAdmin } = require('../middleware/auth');
 const mongoose = require('mongoose');
 const { escapeRegex, notFound, safeRedirect, codeFromSearch, normalizeLink } = require('../utils/helpers');
 const { publish, publishOrder, publishUser, orderPayload } = require('../realtime');
-const { CURRENCY_CODES, roundMoney, priceOf, amountFor } = require('../utils/money');
+const { CURRENCY_CODES, roundMoney, priceOf, addTotal } = require('../utils/money');
 const dispatcher = require('../dispatcher');
 
 const router = express.Router();
@@ -83,24 +83,36 @@ const userRow = (u, selfId, bill) => {
     price: pricing.price,
     currency: pricing.currency,
     customPrice: pricing.custom,
-    // Tagihan: order belum dibayar (tidak dibatalkan) x harga user; pending = bukti bayar menunggu verifikasi
-    ...(bill ? { unpaidCount: bill.unpaid, unpaidTotal: amountFor(bill.unpaid, pricing), pendingCount: bill.pending } : {}),
+    // Tagihan: jumlah harga order belum dibayar (tidak dibatalkan) per mata uang; pending = bukti bayar menunggu verifikasi
+    ...(bill ? { unpaidCount: bill.unpaid, unpaidTotals: bill.unpaidTotals, pendingCount: bill.pending } : {}),
   };
 };
 
-// Jumlah order belum dibayar & menunggu verifikasi per user: Map userId -> { unpaid, pending }
+// Order belum dibayar & menunggu verifikasi per user: Map userId -> { unpaid, pending, unpaidTotals }
+// unpaidTotals = jumlah harga order belum dibayar per mata uang ({ IDR: n, USD: n })
 async function billsOf(userIds) {
+  const unpaid = { $eq: ['$paymentStatus', 'unpaid'] };
   const rows = await Order.aggregate([
     { $match: { user: { $in: userIds }, paymentStatus: { $in: ['unpaid', 'pending'] }, status: { $ne: 'cancelled' } } },
     {
       $group: {
-        _id: '$user',
-        unpaid: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'unpaid'] }, 1, 0] } },
-        pending: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'pending'] }, 1, 0] } },
+        _id: { user: '$user', cur: { $ifNull: ['$currency', 'IDR'] } },
+        unpaid: { $sum: { $cond: [unpaid, 1, 0] } },
+        pending: { $sum: { $cond: [unpaid, 0, 1] } },
+        total: { $sum: { $cond: [unpaid, { $ifNull: ['$price', 0] }, 0] } },
       },
     },
   ]);
-  return new Map(rows.map((r) => [String(r._id), { unpaid: r.unpaid, pending: r.pending }]));
+  const bills = new Map();
+  for (const r of rows) {
+    const key = String(r._id.user);
+    const b = bills.get(key) || { unpaid: 0, pending: 0, unpaidTotals: {} };
+    b.unpaid += r.unpaid;
+    b.pending += r.pending;
+    if (r.unpaid) addTotal(b.unpaidTotals, r.total, r._id.cur);
+    bills.set(key, b);
+  }
+  return bills;
 }
 
 /* ------------------------------ Dashboard ------------------------------ */
@@ -192,7 +204,7 @@ router.get('/api/users', async (req, res) => {
     User.find(filter).sort(p.sort).skip(p.start).limit(p.length),
   ]);
   const bills = await billsOf(users.map((u) => u._id));
-  const none = { unpaid: 0, pending: 0 };
+  const none = { unpaid: 0, pending: 0, unpaidTotals: {} };
   res.json({
     draw: p.draw, recordsTotal, recordsFiltered,
     data: users.map((u) => userRow(u, req.user._id, bills.get(String(u._id)) || none)),
@@ -311,11 +323,13 @@ router.post('/orders', async (req, res) => {
   const paid = req.body.paymentStatus === 'paid';
   const dispatch = req.body.dispatch === 'on' || req.body.dispatch === 'true';
 
+  const pricing = Order.priceFields(user);
   const orders = await Order.create(links.map((link) => ({
     user: user._id,
     link,
     target,
-    ...(paid ? { paymentStatus: 'paid', paidAt: new Date(), paidAmount: priceOf(user).price, paidCurrency: priceOf(user).currency } : {}),
+    ...pricing,
+    ...(paid ? { paymentStatus: 'paid', paidAt: new Date(), paidAmount: pricing.price, paidCurrency: pricing.currency } : {}),
     // Kirim otomatis ke server API (src/dispatcher.js); tanpa ini order hanya bisa diproses manual / "Kirim ke server"
     ...(dispatch ? dispatcher.queueSet() : {}),
   })));
@@ -397,9 +411,10 @@ router.patch('/orders/:id/payment', async (req, res) => {
     return reply(req, res, { ok: false, status: 422, message: 'Invalid payment status.', redirect: back });
   }
   if (!mongoose.isValidObjectId(req.params.id)) throw notFound();
-  const current = await Order.findById(req.params.id).select('user').populate('user', 'price currency');
+  const current = await Order.findById(req.params.id).select('user price currency').populate('user', 'price currency');
   if (!current) throw notFound();
-  const pricing = priceOf(current.user);
+  // Nominal lunas = harga tersimpan di order (data lama tanpa harga: harga user saat ini)
+  const pricing = current.price != null ? { price: current.price, currency: current.currency || 'IDR' } : priceOf(current.user);
   const order = await Order.findByIdAndUpdate(
     req.params.id,
     paymentStatus === 'paid'
@@ -424,7 +439,7 @@ router.patch('/orders/:id/owner', async (req, res) => {
 
   const [current, owner] = await Promise.all([
     Order.findById(req.params.id).select('user code paymentStatus').populate('user', 'name username'),
-    User.findById(req.body.user).select('name username'),
+    User.findById(req.body.user).select('name username price currency'),
   ]);
   if (!current) throw notFound('Order not found.');
   if (!owner) return fail('User not found.');
@@ -434,10 +449,11 @@ router.patch('/orders/:id/owner', async (req, res) => {
     return fail('This order is part of a payment that is still in progress (proof awaiting verification or active QRIS). Approve, reject, or cancel that payment first.', 409);
   }
 
-  // Atomik: hanya jika pemilik & status bayar belum berubah sejak dibaca
+  // Atomik: hanya jika pemilik & status bayar belum berubah sejak dibaca.
+  // Order belum lunas memakai harga & mata uang pemilik baru; order Lunas tetap dengan harganya.
   const order = await Order.findOneAndUpdate(
-    { _id: current._id, user: fromId, paymentStatus: { $ne: 'pending' } },
-    { $set: { user: owner._id } },
+    { _id: current._id, user: fromId, paymentStatus: current.paymentStatus },
+    { $set: { user: owner._id, ...(current.paymentStatus === 'paid' ? {} : Order.priceFields(owner)) } },
     { returnDocument: 'after' }
   );
   if (!order) return fail('The order changed in the meantime. Reload and try again.', 409);

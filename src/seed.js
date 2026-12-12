@@ -35,10 +35,11 @@ async function run() {
   }
 
   if ((await Order.countDocuments({ user: demo._id })) === 0) {
+    const pricing = Order.priceFields(demo);
     await Order.insertMany([
-      { user: demo._id, link: 'https://example.com/product/123', status: 'completed', clicks: 10 },
-      { user: demo._id, link: 'https://example.com/product/456', status: 'processing', clicks: 4 },
-      { user: demo._id, link: 'https://example.com/product/789', status: 'pending' },
+      { user: demo._id, link: 'https://example.com/product/123', status: 'completed', clicks: 10, ...pricing },
+      { user: demo._id, link: 'https://example.com/product/456', status: 'processing', clicks: 4, ...pricing },
+      { user: demo._id, link: 'https://example.com/product/789', status: 'pending', ...pricing },
     ]);
     console.log('✓ 3 sample orders created');
   }

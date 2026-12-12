@@ -5,8 +5,9 @@ const DEFAULT_TARGET = 10; // jumlah klik "Go to link" sampai order otomatis sel
 // unpaid = belum bayar, pending = bukti bayar dikirim & menunggu verifikasi admin, paid = lunas
 const PAYMENT_STATUSES = ['unpaid', 'pending', 'paid'];
 // Harga default per order (Rupiah). Harga & mata uang bisa diatur per user (src/utils/money.js).
-// Tagihan user = jumlah order belum dibayar x harga user itu.
-const { DEFAULT_PRICE, CURRENCY_CODES } = require('../utils/money');
+// Harga & mata uang disalin ke order saat order dibuat (price/currency), jadi tagihan order Unpaid
+// tidak ikut berubah jika harga user diganti. Tagihan user = jumlah harga order belum dibayar.
+const { DEFAULT_PRICE, CURRENCY_CODES, priceOf, roundMoney } = require('../utils/money');
 
 const ORDER_PRICE = DEFAULT_PRICE.IDR;
 
@@ -28,6 +29,9 @@ const orderSchema = new mongoose.Schema(
     status: { type: String, enum: ORDER_STATUSES, default: 'pending', index: true },
     clicks: { type: Number, default: 0, min: 0 },
     target: { type: Number, default: DEFAULT_TARGET, min: 1 },
+    // Harga per order saat order dibuat (harga user saat itu); null hanya pada data lama sebelum migrasi
+    price: { type: Number, default: null, min: 0 },
+    currency: { type: String, enum: [...CURRENCY_CODES, null], default: null },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: 'unpaid', index: true },
     paidAt: { type: Date, default: null, index: true },
     paidAmount: { type: Number, default: null, min: 0 }, // nominal saat ditandai lunas (tetap walau harga berubah)
@@ -111,6 +115,66 @@ Order.PAYMENT_STATUSES = PAYMENT_STATUSES;
 Order.PRICE = ORDER_PRICE;
 // Order yang ditagihkan: belum dibayar dan tidak dibatalkan
 Order.billableFilter = (userId) => ({ user: userId, paymentStatus: 'unpaid', status: { $ne: 'cancelled' } });
+
+// Field harga untuk order baru milik user: { price, currency } (harga user saat ini)
+Order.priceFields = (user) => {
+  const { price, currency } = priceOf(user);
+  return { price, currency };
+};
+
+// Update pipeline untuk menandai lunas. Nominal = harga yang tersimpan di order (atau price/currency
+// pembayaran jika diberikan), jadi tidak ikut harga user saat ini. Pakai dengan Order.PIPELINE.
+Order.paidPipeline = ({ now = new Date(), price = null, currency = null, set = {} } = {}) => [
+  {
+    $set: {
+      paymentStatus: 'paid',
+      paidAt: now,
+      paidAmount: price != null ? price : { $ifNull: ['$price', ORDER_PRICE] },
+      paidCurrency: price != null ? currency || 'IDR' : { $ifNull: ['$currency', 'IDR'] },
+      updatedAt: '$$NOW',
+      ...set,
+    },
+  },
+];
+Order.PIPELINE = { updatePipeline: true, timestamps: false };
+
+/**
+ * Tagihan Unpaid seorang user, dikelompokkan per mata uang order.
+ * Satu pembayaran hanya untuk satu mata uang: mata uang order Unpaid tertua didahulukan
+ * (mis. sisa tagihan Rupiah setelah mata uang user diganti ke USD).
+ * Hasil: { currency, count, total, price, filter, totals, otherCount }
+ *   price  = harga per order jika semua order sama harganya, selain itu null
+ *   filter = filter order yang ditagih pada pembayaran berikutnya
+ */
+Order.billOf = async function billOf(userId) {
+  const base = Order.billableFilter(new mongoose.Types.ObjectId(String(userId)));
+  const rows = await Order.aggregate([
+    { $match: base },
+    {
+      $group: {
+        _id: { $ifNull: ['$currency', 'IDR'] },
+        count: { $sum: 1 },
+        total: { $sum: { $ifNull: ['$price', 0] } },
+        minPrice: { $min: '$price' },
+        maxPrice: { $max: '$price' },
+        first: { $min: '$createdAt' },
+      },
+    },
+    { $sort: { first: 1 } },
+  ]);
+  const totals = Object.fromEntries(rows.map((r) => [r._id, roundMoney(r.total, r._id)]));
+  const top = rows[0];
+  if (!top) return { currency: null, count: 0, total: 0, price: null, filter: base, totals, otherCount: 0 };
+  return {
+    currency: top._id,
+    count: top.count,
+    total: totals[top._id],
+    price: top.minPrice === top.maxPrice ? top.minPrice : null,
+    filter: { ...Order.billableFilter(userId), currency: top._id },
+    totals,
+    otherCount: rows.slice(1).reduce((n, r) => n + r.count, 0),
+  };
+};
 Order.extractCode = extractCode;
 
 module.exports = Order;

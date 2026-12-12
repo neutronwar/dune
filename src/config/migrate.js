@@ -46,10 +46,48 @@ async function migrateServerWebhook() {
   return servers.length;
 }
 
+// Order sebelum harga disimpan per order -> isi price/currency:
+// - Lunas: nominal saat dilunasi (paidAmount/paidCurrency, data lama tanpa itu = harga default Rupiah)
+// - Terkunci di pembayaran (pending): harga pembayaran itu
+// - Lainnya: harga user saat ini
+async function migrateOrderPrice() {
+  const Order = require('../models/Order');
+  const Payment = require('../models/Payment');
+  const { priceOf } = require('../utils/money');
+  const col = Order.collection;
+  const missing = { price: null };
+  let n = 0;
+
+  n += (await col.updateMany({ ...missing, paymentStatus: 'paid' }, [
+    {
+      $set: {
+        price: { $ifNull: ['$paidAmount', Order.PRICE] },
+        currency: { $cond: [{ $eq: [{ $ifNull: ['$paidAmount', null] }, null] }, 'IDR', { $ifNull: ['$paidCurrency', 'IDR'] }] },
+      },
+    },
+  ])).modifiedCount;
+
+  const paymentIds = await col.distinct('payment', { ...missing, payment: { $ne: null } });
+  for (const p of await Payment.find({ _id: { $in: paymentIds } }).select('price currency')) {
+    if (p.price == null) continue;
+    n += (await col.updateMany({ ...missing, payment: p._id }, { $set: { price: p.price, currency: p.currency || 'IDR' } })).modifiedCount;
+  }
+
+  const userIds = await col.distinct('user', missing);
+  const users = new Map((await User.find({ _id: { $in: userIds } }).select('price currency')).map((u) => [String(u._id), u]));
+  for (const id of userIds) {
+    const { price, currency } = priceOf(users.get(String(id)));
+    n += (await col.updateMany({ ...missing, user: id }, { $set: { price, currency } })).modifiedCount;
+  }
+  if (n) console.log(`  migrating orders: ${n} orders given a stored price`);
+  return n;
+}
+
 async function runMigrations() {
   await migrateEmailToUsername();
   await migrateOrderPayment();
   await migrateServerWebhook();
+  await migrateOrderPrice();
 }
 
-module.exports = { migrateEmailToUsername, migrateOrderPayment, migrateServerWebhook, runMigrations };
+module.exports = { migrateEmailToUsername, migrateOrderPayment, migrateServerWebhook, migrateOrderPrice, runMigrations };

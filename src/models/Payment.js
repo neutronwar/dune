@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { CURRENCY_CODES } = require('../utils/money');
+const { CURRENCY_CODES, roundMoney } = require('../utils/money');
 
 // Pembayaran user untuk melunasi tagihannya (order belum dibayar). Dua jenis:
 // - manual: user upload bukti transfer; admin menyetujui/menolak.
@@ -22,7 +22,7 @@ const paymentSchema = new mongoose.Schema(
     orders: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Order' }],
     codes: [{ type: String }], // code order saat pembayaran dibuat (untuk riwayat)
     count: { type: Number, required: true, min: 0 },
-    price: { type: Number, required: true, min: 0 }, // harga per order saat pembayaran dibuat
+    price: { type: Number, default: null, min: 0 }, // harga per order (dari order yang dibayar); null jika harganya berbeda-beda
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, enum: CURRENCY_CODES, default: 'IDR' }, // mata uang price & amount
     method: { type: String, default: 'GoPay', maxlength: 50 },
@@ -58,6 +58,19 @@ paymentSchema.index({ createdAt: -1 });
 const Payment = mongoose.model('Payment', paymentSchema);
 Payment.STATUSES = PAYMENT_REVIEW;
 Payment.GATEWAYS = GATEWAYS;
+// Field tagihan pembayaran dari order yang dikunci (harga tersimpan di tiap order):
+// { orders, codes, count, price, amount, currency }; price null jika harga order berbeda-beda
+Payment.billOf = (orders, currency) => {
+  const prices = orders.map((o) => Number(o.price) || 0);
+  return {
+    orders: orders.map((o) => o._id),
+    codes: orders.map((o) => o.code || ''),
+    count: orders.length,
+    price: prices.length && prices.every((p) => p === prices[0]) ? prices[0] : null,
+    amount: roundMoney(prices.reduce((a, b) => a + b, 0), currency),
+    currency,
+  };
+};
 // Bukti manual (data lama tanpa field gateway dianggap manual)
 Payment.MANUAL = { gateway: { $ne: 'duitku' } };
 module.exports = Payment;

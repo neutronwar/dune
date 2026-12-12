@@ -1,6 +1,7 @@
 // Menu Pembayaran (khusus admin): ringkasan, tagihan per user, riwayat lunas.
 // Dipasang di dalam router admin, jadi requireAdmin sudah berlaku.
-// Tagihan = jumlah order belum dibayar (tidak dibatalkan) x harga per order user (mata uang per user: IDR / USD).
+// Tagihan = jumlah harga order belum dibayar (tidak dibatalkan); harga & mata uang disimpan di order saat dibuat,
+// jadi tidak ikut berubah jika harga user diganti.
 // Nominal lunas memakai paidAmount + paidCurrency (disimpan saat ditandai lunas); order lama tanpa paidAmount
 // dihitung Order.PRICE (Rupiah). Total selalu dikelompokkan per mata uang: { IDR: n, USD: n }.
 const express = require('express');
@@ -13,7 +14,7 @@ const { proofPath } = require('../utils/proofs');
 const qris = require('../qris');
 const payConfig = require('../config/payment');
 const { escapeRegex, notFound } = require('../utils/helpers');
-const { DEFAULT_PRICE, formatMoney, addTotal, priceOf, amountFor } = require('../utils/money');
+const { DEFAULT_PRICE, formatMoney, formatTotals, addTotal, priceOf } = require('../utils/money');
 const { publish, publishOrder, orderPayload } = require('../realtime');
 
 const router = express.Router();
@@ -21,22 +22,20 @@ const router = express.Router();
 const BILLABLE = { paymentStatus: 'unpaid', status: { $ne: 'cancelled' } };
 const paidValue = { $ifNull: ['$paidAmount', Order.PRICE] };
 const paidCurrency = { $ifNull: ['$paidCurrency', 'IDR'] };
+const orderPrice = { $ifNull: ['$price', 0] };
+const orderCurrency = { $ifNull: ['$currency', 'IDR'] };
+const isBillable = { $and: [{ $eq: ['$paymentStatus', 'unpaid'] }, { $ne: ['$status', 'cancelled'] }] };
 
 // Baris hasil $group per mata uang ({ _id: 'IDR', total }) -> { IDR: total }
 const toTotals = (rows, key = 'total') => rows.reduce((t, r) => addTotal(t, r[key], r._id), {});
 
-// Total tagihan (order belum dibayar x harga masing-masing user) per mata uang: { count, users, totals }
+// Total tagihan (jumlah harga order belum dibayar) per mata uang: { count, users, totals }
 async function unpaidTotals() {
-  const perUser = await Order.aggregate([{ $match: BILLABLE }, { $group: { _id: '$user', n: { $sum: 1 } } }]);
-  const users = new Map((await User.find({ _id: { $in: perUser.map((r) => r._id) } }).select('price currency')).map((u) => [String(u._id), u]));
-  const totals = {};
-  let count = 0;
-  for (const r of perUser) {
-    const pricing = priceOf(users.get(String(r._id)));
-    addTotal(totals, amountFor(r.n, pricing), pricing.currency);
-    count += r.n;
-  }
-  return { count, users: perUser.length, totals };
+  const [perCurrency, users] = await Promise.all([
+    Order.aggregate([{ $match: BILLABLE }, { $group: { _id: orderCurrency, count: { $sum: 1 }, total: { $sum: orderPrice } } }]),
+    Order.distinct('user', BILLABLE),
+  ]);
+  return { count: perCurrency.reduce((n, r) => n + r.count, 0), users: users.length, totals: toTotals(perCurrency) };
 }
 
 function dt(query) {
@@ -111,11 +110,13 @@ router.get('/api/users', async (req, res) => {
 
   const pipeline = [
     { $match: match },
-    // Per user + mata uang lunas, lalu digabung per user (paidTotals = total lunas per mata uang)
+    // Per user + mata uang (lunas: paidCurrency, lainnya: mata uang order), lalu digabung per user
+    // (unpaidTotals / paidTotals = total per mata uang)
     {
       $group: {
-        _id: { user: '$user', cur: paidCurrency },
-        unpaidCount: { $sum: { $cond: [{ $and: [{ $eq: ['$paymentStatus', 'unpaid'] }, { $ne: ['$status', 'cancelled'] }] }, 1, 0] } },
+        _id: { user: '$user', cur: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, paidCurrency, orderCurrency] } },
+        unpaidCount: { $sum: { $cond: [isBillable, 1, 0] } },
+        unpaidTotal: { $sum: { $cond: [isBillable, orderPrice, 0] } },
         paidCount: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, 1, 0] } },
         paidTotal: { $sum: { $cond: [{ $eq: ['$paymentStatus', 'paid'] }, paidValue, 0] } },
         totalOrders: { $sum: 1 },
@@ -126,6 +127,7 @@ router.get('/api/users', async (req, res) => {
       $group: {
         _id: '$_id.user',
         unpaidCount: { $sum: '$unpaidCount' },
+        unpaidTotals: { $push: { _id: '$_id.cur', total: '$unpaidTotal' } },
         paidCount: { $sum: '$paidCount' },
         paidTotal: { $sum: '$paidTotal' }, // hanya untuk urutan
         paidTotals: { $push: { _id: '$_id.cur', total: '$paidTotal' } },
@@ -162,7 +164,7 @@ router.get('/api/users', async (req, res) => {
         currency: pricing.currency,
         customPrice: pricing.custom,
         unpaidCount: r.unpaidCount,
-        unpaidTotal: amountFor(r.unpaidCount, pricing),
+        unpaidTotals: toTotals(r.unpaidTotals),
         paidCount: r.paidCount,
         paidTotals: toTotals(r.paidTotals),
         totalOrders: r.totalOrders,
@@ -172,20 +174,22 @@ router.get('/api/users', async (req, res) => {
   });
 });
 
-// Tandai semua tagihan seorang user sebagai lunas
+// Tandai semua tagihan seorang user sebagai lunas (nominal = harga tersimpan di tiap order)
 router.post('/users/:id/pay', async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) throw notFound('User not found.');
-  const user = await User.findById(req.params.id).select('name username price currency');
-  const pricing = priceOf(user);
-  const filter = { user: req.params.id, ...BILLABLE };
-  const { modifiedCount } = await Order.updateMany(filter, {
-    $set: { paymentStatus: 'paid', paidAt: new Date(), paidAmount: pricing.price, paidCurrency: pricing.currency },
-  });
+  const userId = new mongoose.Types.ObjectId(String(req.params.id));
+  const user = await User.findById(userId).select('name username');
+  const now = new Date();
+  const { modifiedCount } = await Order.updateMany({ user: userId, ...BILLABLE }, Order.paidPipeline({ now }), Order.PIPELINE);
   if (!modifiedCount) return res.status(409).json({ ok: false, error: 'This user has no bills.' });
+  const paid = await Order.aggregate([
+    { $match: { user: userId, paymentStatus: 'paid', paidAt: now } },
+    { $group: { _id: paidCurrency, total: { $sum: paidValue } } },
+  ]);
 
-  publish('order', { type: 'bulk', order: { id: null, user: String(req.params.id) } });
+  publish('order', { type: 'bulk', order: { id: null, user: String(userId) } });
   const who = user ? `${user.name} (@${user.username})` : 'user';
-  res.json({ ok: true, message: `${modifiedCount} order(s) of ${who} marked as Paid (${formatMoney(amountFor(modifiedCount, pricing), pricing.currency)}).` });
+  res.json({ ok: true, message: `${modifiedCount} order(s) of ${who} marked as Paid (${formatTotals(toTotals(paid))}).` });
 });
 
 /* ------------------------------ Riwayat lunas ------------------------------ */
@@ -313,7 +317,7 @@ async function review(req, res, approve) {
 
   const orderFilter = { payment: payment._id, paymentStatus: 'pending' };
   const { modifiedCount } = approve
-    ? await Order.updateMany(orderFilter, { $set: { paymentStatus: 'paid', paidAt: new Date(), paidAmount: payment.price, paidCurrency: payment.currency || 'IDR' } })
+    ? await Order.updateMany(orderFilter, Order.paidPipeline({ price: payment.price, currency: payment.currency }), Order.PIPELINE)
     : await Order.updateMany(orderFilter, { $set: { paymentStatus: 'unpaid', payment: null } });
 
   publish('order', { type: 'bulk', order: { id: null, user: String(payment.user?._id || payment.user) } });

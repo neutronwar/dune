@@ -8,16 +8,18 @@ const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
 const { detectImage, saveProof, removeProof } = require('../utils/proofs');
 const { normalizeLink } = require('../utils/helpers');
-const { formatMoney, priceOf, amountFor, roundMoney } = require('../utils/money');
+const { formatMoney, priceOf, roundMoney } = require('../utils/money');
 const qris = require('../qris');
 const dispatcher = require('../dispatcher');
 const duitku = require('../duitku');
 
 const router = express.Router();
 
-// Data pembayaran untuk view (tanpa API key). Cara bayar mengikuti mata uang user (USD selalu manual).
-function payViewOf(user) {
-  const { price, currency } = priceOf(user);
+// Data pembayaran untuk view (tanpa API key). Cara bayar mengikuti mata uang tagihan (USD selalu manual);
+// tanpa tagihan, mata uang user. price = harga user saat ini (untuk order baru).
+function payViewOf(user, billCurrency = null) {
+  const { price, currency: userCurrency } = priceOf(user);
+  const currency = billCurrency || userCurrency;
   const how = payConfig.forCurrency(currency);
   return {
     gateway: how.gateway,
@@ -33,13 +35,16 @@ function payViewOf(user) {
 }
 
 // Batas tagihan belum lunas (USD): { limit, used, price, currency, canOrder } atau null jika tanpa batas.
-// used = order belum lunas (Unpaid + menunggu verifikasi, tidak dibatalkan) x harga user saat ini.
+// used = jumlah harga order belum lunas (Unpaid + menunggu verifikasi, tidak dibatalkan) bermata uang sama.
 async function unpaidLimitOf(user) {
   const pricing = priceOf(user);
   const limit = payConfig.unpaidLimit[pricing.currency];
   if (!limit) return null;
-  const count = await Order.countDocuments({ user: user._id, paymentStatus: { $in: ['unpaid', 'pending'] }, status: { $ne: 'cancelled' } });
-  const used = amountFor(count, pricing);
+  const [row] = await Order.aggregate([
+    { $match: { user: user._id, currency: pricing.currency, paymentStatus: { $in: ['unpaid', 'pending'] }, status: { $ne: 'cancelled' } } },
+    { $group: { _id: null, total: { $sum: { $ifNull: ['$price', 0] } } } },
+  ]);
+  const used = roundMoney(row?.total || 0, pricing.currency);
   return { limit, used, price: pricing.price, currency: pricing.currency, canOrder: roundMoney(used + pricing.price, pricing.currency) <= limit };
 }
 
@@ -61,14 +66,15 @@ router.get('/api/orders', requireAuth, async (req, res) => {
   res.json({ data: orders.map((o) => ({ ...orderPayload(o), code: o.code, createdAt: o.createdAt })) });
 });
 
-// Ringkasan tagihan untuk tombol Pay: jumlah order belum dibayar x harga per order user ini
+// Ringkasan tagihan untuk tombol Pay: jumlah harga order belum dibayar (harga tersimpan di tiap order).
+// Satu pembayaran = satu mata uang (lihat Order.billOf); order bermata uang lain dibayar setelahnya.
 router.get('/api/payment', requireAuth, async (req, res) => {
-  const filter = Order.billableFilter(req.user._id);
-  const pay = payViewOf(req.user);
+  const bill = await Order.billOf(req.user._id);
   // QR aktif (status disinkronkan ke Duitku lebih dulu, dibatasi agar tidak terlalu sering)
-  const active = pay.gateway === 'duitku' ? await qris.activeFor(req.user._id) : null;
-  const [count, orders, pending, latest] = await Promise.all([
-    Order.countDocuments(filter),
+  const active = payConfig.gateway === 'duitku' ? await qris.activeFor(req.user._id) : null;
+  const pay = payViewOf(req.user, active ? active.currency || 'IDR' : bill.currency);
+  const filter = bill.filter;
+  const [orders, pending, latest] = await Promise.all([
     Order.find(filter).select('code createdAt').sort({ createdAt: -1 }).limit(100),
     Payment.aggregate([
       { $match: { user: req.user._id, status: 'pending', ...Payment.MANUAL } },
@@ -87,10 +93,12 @@ router.get('/api/payment', requireAuth, async (req, res) => {
     gateway: pay.gateway, // 'duitku' (QRIS) atau 'manual' (upload bukti)
     methodLabel: payConfig.duitku.methodLabel,
     qris: active ? await qris.qrisPayload(active) : null,
-    count,
+    count: bill.count,
     currency: pay.currency,
-    price: pay.price,
-    total: amountFor(count, pay),
+    // Harga per order tagihan ini (null jika berbeda-beda); tanpa tagihan: harga user saat ini
+    price: bill.count ? bill.price : pay.price,
+    total: bill.total,
+    otherCount: bill.otherCount, // order Unpaid bermata uang lain, dibayar setelah tagihan ini
     orders: orders.map((o) => ({ id: String(o._id), code: o.code, createdAt: o.createdAt })),
     // Tujuan transfer
     account: { method: pay.method, number: pay.account, name: pay.name },
@@ -122,10 +130,13 @@ function payReply(req, res, { ok = true, status, message, data = {} }) {
   res.redirect('/dashboard');
 }
 
-// User mengirim bukti bayar untuk SEMUA tagihannya saat ini (order belum dibayar).
-// Hanya jika cara bayar user manual (Duitku tidak aktif, atau mata uang user USD).
-router.post('/payments', requireAuth, (req, res, next) => {
-  if (payViewOf(req.user).gateway === 'duitku') {
+// User mengirim bukti bayar untuk tagihannya saat ini (order belum dibayar, satu mata uang: lihat Order.billOf).
+// Hanya jika cara bayar tagihan itu manual (Duitku tidak aktif, atau tagihan USD).
+router.post('/payments', requireAuth, async (req, res, next) => {
+  const bill = await Order.billOf(req.user._id);
+  if (!bill.count) return payReply(req, res, { ok: false, status: 409, message: 'There is no bill to pay.' });
+  const pay = payViewOf(req.user, bill.currency);
+  if (pay.gateway === 'duitku') {
     return payReply(req, res, { ok: false, status: 409, message: `Manual payment is not available. Pay with ${payConfig.duitku.methodLabel} in the Pay menu.` });
   }
   proofUpload(req, res, async (err) => {
@@ -140,24 +151,18 @@ router.post('/payments', requireAuth, (req, res, next) => {
 
       // Kunci order yang ditagih ke bukti ini secara atomik (order yang sama tidak bisa masuk dua bukti)
       const paymentId = new mongoose.Types.ObjectId();
-      const { modifiedCount } = await Order.updateMany(Order.billableFilter(req.user._id), { $set: { paymentStatus: 'pending', payment: paymentId } });
+      const { modifiedCount } = await Order.updateMany(bill.filter, { $set: { paymentStatus: 'pending', payment: paymentId } });
       if (!modifiedCount) return payReply(req, res, { ok: false, status: 409, message: 'There is no bill to pay.' });
 
       let storedName = null;
       let payment;
       try {
-        const orders = await Order.find({ payment: paymentId }).select('code').sort({ createdAt: 1 });
+        const orders = await Order.find({ payment: paymentId }).select('code price').sort({ createdAt: 1 });
         storedName = await saveProof(req.file.buffer);
-        const pay = payViewOf(req.user);
         payment = await Payment.create({
           _id: paymentId,
           user: req.user._id,
-          orders: orders.map((o) => o._id),
-          codes: orders.map((o) => o.code || ''),
-          count: orders.length,
-          price: pay.price,
-          amount: amountFor(orders.length, pay),
-          currency: pay.currency,
+          ...Payment.billOf(orders, pay.currency),
           method: pay.method,
           proof: { storedName, originalName: String(req.file.originalname || '').slice(0, 255), mimetype, size: req.file.size },
         });
@@ -192,7 +197,9 @@ const qrisError = (res, e) => {
 // Buat QR untuk semua tagihan saat ini (atau kembalikan QR yang masih berlaku)
 router.post('/payments/qris', requireAuth, async (req, res) => {
   if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'QRIS payment is not active.' });
-  if (payViewOf(req.user).gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Your bill is in USD: pay with USDT via Binance, then upload the payment proof.' });
+  const bill = await Order.billOf(req.user._id);
+  const active = await qris.activeFor(req.user._id, { sync: false });
+  if (!active && payViewOf(req.user, bill.currency).gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Your bill is in USD: pay with USDT via Binance, then upload the payment proof.' });
   try {
     const { payment, created } = await qris.createFor(req.user);
     res.status(created ? 201 : 200).json({
@@ -278,7 +285,7 @@ router.post('/orders', requireAuth, async (req, res) => {
   const limit = await unpaidLimitOf(req.user);
   if (limit && !limit.canOrder) return renderPage(req, res, { status: 403, error: limitError(limit), link: String(req.body.link || '') });
   // Order baru langsung masuk antrean pengiriman ke server API (src/dispatcher.js)
-  const order = await Order.create({ user: req.user._id, link, ...dispatcher.queueSet() });
+  const order = await Order.create({ user: req.user._id, link, ...Order.priceFields(req.user), ...dispatcher.queueSet() });
   publishOrder('created', order);
   req.flash('success', 'Order submitted. We will process it shortly.');
   res.redirect('/dashboard');

@@ -14,7 +14,6 @@ const Payment = require('./models/Payment');
 const duitku = require('./duitku');
 const { duitku: cfg } = require('./config/payment');
 const { publish } = require('./realtime');
-const { priceOf, amountFor } = require('./utils/money');
 
 const CHECK_EVERY_MS = 15 * 1000; // jarak minimal cek status ke Duitku per pembayaran
 const EXPIRE_GRACE_MS = 5 * 60 * 1000; // tunggu sebentar setelah QR habis sebelum order dilepas
@@ -73,13 +72,15 @@ async function settlePaid(paymentId, { reference } = {}) {
   if (!late) {
     ({ modifiedCount } = await Order.updateMany(
       { payment: payment._id, paymentStatus: 'pending' },
-      { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, paidCurrency: payment.currency || 'IDR' } }
+      Order.paidPipeline({ now, price: payment.price, currency: payment.currency }),
+      Order.PIPELINE
     ));
   } else {
     // Lunasi order yang masih Belum bayar. Order yang sudah masuk QR lain / sudah lunas dibiarkan (peringatan bayar ganda dicatat di log).
     ({ modifiedCount } = await Order.updateMany(
       { _id: { $in: payment.orders }, paymentStatus: 'unpaid' },
-      { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, paidCurrency: payment.currency || 'IDR', payment: payment._id } }
+      Order.paidPipeline({ now, price: payment.price, currency: payment.currency, set: { payment: payment._id } }),
+      Order.PIPELINE
     ));
     log(`WARNING: payment ${payment._id} arrived after expiry: ${modifiedCount}/${payment.count} orders settled, check for possible double payment`);
   }
@@ -152,11 +153,9 @@ async function activeFor(userId, { sync = true } = {}) {
 
 const isExpired = (p) => Boolean(p?.duitku?.expiresAt && new Date(p.duitku.expiresAt) <= new Date());
 
-// Buat QR untuk semua tagihan user saat ini. Jika sudah ada QR yang masih berlaku, kembalikan yang itu.
-// QRIS hanya Rupiah: user bermata uang selain IDR ditolak (bayar manual).
+// Buat QR untuk tagihan user saat ini (harga tersimpan di tiap order). Jika sudah ada QR yang masih berlaku, kembalikan yang itu.
+// QRIS hanya Rupiah: tagihan bermata uang selain IDR ditolak (bayar manual).
 async function createFor(user) {
-  const pricing = priceOf(user);
-  if (pricing.currency !== 'IDR') throw httpError(409, 'QRIS is only for Rupiah bills.');
   const existing = await activeFor(user._id);
   if (existing && !isExpired(existing)) return { payment: existing, created: false };
   if (existing) {
@@ -165,8 +164,12 @@ async function createFor(user) {
     if (synced?.status === 'pending') await settleUnpaid(existing._id, 'expired', '', 'QR expired.');
   }
 
+  const bill = await Order.billOf(user._id);
+  if (bill.count && bill.currency !== 'IDR') throw httpError(409, 'QRIS is only for Rupiah bills.');
   const paymentId = new mongoose.Types.ObjectId();
-  const { modifiedCount } = await Order.updateMany(Order.billableFilter(user._id), { $set: { paymentStatus: 'pending', payment: paymentId } });
+  const { modifiedCount } = bill.count
+    ? await Order.updateMany(bill.filter, { $set: { paymentStatus: 'pending', payment: paymentId } })
+    : { modifiedCount: 0 };
   if (!modifiedCount) {
     // Permintaan bersamaan: QR mungkin baru saja dibuat
     const again = await activeFor(user._id, { sync: false });
@@ -175,8 +178,9 @@ async function createFor(user) {
   }
 
   try {
-    const orders = await Order.find({ payment: paymentId }).select('code').sort({ createdAt: 1 });
-    const amount = amountFor(orders.length, pricing);
+    const orders = await Order.find({ payment: paymentId }).select('code price').sort({ createdAt: 1 });
+    const billed = Payment.billOf(orders, 'IDR');
+    const { amount } = billed;
     const tx = await duitku.createTransaction({
       merchantOrderId: paymentId,
       amount,
@@ -189,12 +193,7 @@ async function createFor(user) {
       _id: paymentId,
       user: user._id,
       gateway: 'duitku',
-      orders: orders.map((o) => o._id),
-      codes: orders.map((o) => o.code || ''),
-      count: orders.length,
-      price: pricing.price,
-      amount,
-      currency: 'IDR',
+      ...billed,
       method: `${cfg.methodLabel} (Duitku)`.slice(0, 50),
       duitku: {
         reference: tx.reference,

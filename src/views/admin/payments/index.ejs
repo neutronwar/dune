@@ -2,7 +2,7 @@
 <div class="page-head">
   <div>
     <h1>Payments <span class="live" data-live>Live</span></h1>
-    <p class="muted">Default price per order <strong><%= formatMoney(s.defaultPrice.IDR, 'IDR') %></strong> (IDR) · <strong><%= formatMoney(s.defaultPrice.USD, 'USD') %></strong> (USD) · price &amp; currency can be set per user in the <a href="/admin/users">Users</a> menu · bill = unpaid orders × user price</p>
+    <p class="muted">Default price per order <strong><%= formatMoney(s.defaultPrice.IDR, 'IDR') %></strong> (IDR) · <strong><%= formatMoney(s.defaultPrice.USD, 'USD') %></strong> (USD) · price &amp; currency can be set per user in the <a href="/admin/users">Users</a> menu · each order stores the user's price when it is created · bill = sum of unpaid order prices</p>
     <p class="muted small">Payment method: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · orders become Paid automatically once the QR is paid<% } %></p>
   </div>
 </div>

@@ -581,12 +581,12 @@
           render: (a) => `<span class="badge ${a ? 'badge-ok' : 'badge-off'}">${a ? 'Active' : 'Inactive'}</span>`,
         },
         {
-          data: 'unpaidTotal', orderable: false,
+          data: 'unpaidTotals', orderable: false,
           render: (v, t, u) => {
             const pending = u.pendingCount ? `${u.pendingCount} menunggu verifikasi` : '';
             const price = `${money(u.price, u.currency)}/order${u.customPrice ? '' : ' (default)'}`;
-            if (!v) return html.stack(`<span class="muted">${money(0, u.currency)}</span>`, [price, pending].filter(Boolean).join(' · '));
-            return html.stack(`<strong class="money due">${money(v, u.currency)}</strong>`, `${u.unpaidCount} × ${price}${pending ? ` · ${pending}` : ''}`);
+            if (!u.unpaidCount) return html.stack(`<span class="muted">${money(0, u.currency)}</span>`, [price, pending].filter(Boolean).join(' · '));
+            return html.stack(`<strong class="money due">${moneyTotals(v)}</strong>`, `${u.unpaidCount} order · now ${price}${pending ? ` · ${pending}` : ''}`);
           },
         },
         { data: 'createdAt', name: 'createdAt', render: fmtDate },
@@ -919,9 +919,9 @@
         { data: 'name', name: 'name', render: (n, t, r) => userCell(r) },
         { data: 'unpaidCount', name: 'unpaidCount', render: (n) => (n ? `<span><strong>${n}</strong> order</span>` : '<span class="muted">0</span>') },
         {
-          data: 'unpaidTotal', orderable: false,
-          render: (v, t, r) => html.stack(v ? `<strong class="money due">${money(v, r.currency)}</strong>` : `<span class="muted">${money(0, r.currency)}</span>`,
-            `× ${money(r.price, r.currency)}/order${r.customPrice ? '' : ' (default)'}`),
+          data: 'unpaidTotals', orderable: false,
+          render: (v, t, r) => html.stack(r.unpaidCount ? `<strong class="money due">${moneyTotals(v)}</strong>` : `<span class="muted">${money(0, r.currency)}</span>`,
+            `now ${money(r.price, r.currency)}/order${r.customPrice ? '' : ' (default)'}`),
         },
         { data: 'paidTotals', name: 'paidTotal', render: (v, t, r) => html.stack(`<span class="money">${Object.values(v || {}).some(Boolean) ? moneyTotals(v) : money(0, r.currency)}</span>`, `${r.paidCount} order`) },
         { data: 'lastOrderAt', name: 'lastOrderAt', render: (d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '-') },
@@ -929,7 +929,7 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, r) =>
             `<a class="btn btn-sm btn-ghost" href="/admin/orders?q=${encodeURIComponent(r.username || '')}" data-orders-of="${esc(r.username || '')}">Orders</a>${r.unpaidCount
-              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${r.unpaidTotal}" data-currency="${esc(r.currency)}">✓ Mark paid</button>`
+              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${esc(moneyTotals(r.unpaidTotals))}">✓ Mark paid</button>`
               : ''}`,
         },
       ],
@@ -1050,7 +1050,7 @@
       let body;
       const row = dtVerify?.row(`#row-${id}`).data();
       const details = row
-        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(deleted user)'], ['Bill', `${row.count} order(s) × ${money(row.price, row.currency)}`], ['Total', money(row.amount, row.currency)]]
+        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(deleted user)'], ['Bill', `${row.count} order(s)${row.price != null ? ` × ${money(row.price, row.currency)}` : ''}`], ['Total', money(row.amount, row.currency)]]
         : [];
       if (approve) {
         const ok = await confirmUI({ title: 'Approve payment?', message: 'All orders in this payment proof will be marked as Paid.', details, tone: 'success', okText: '✓ Approve' });
@@ -1077,7 +1077,7 @@
       proofDialog.querySelector('[data-proof-full]').href = row.proofUrl;
       proofDialog.querySelector('[data-proof-info]').innerHTML =
         `<div><strong>${row.user ? `${esc(row.user.name)} (@${esc(row.user.username)})` : '(deleted user)'}</strong> · ${esc(fmtDateTime(row.createdAt))}</div>
-         <div>${row.count} order(s) × ${money(row.price, row.currency)} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
+         <div>${row.count} order(s)${row.price != null ? ` × ${money(row.price, row.currency)}` : ''} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
          ${row.codes?.length ? `<div class="code-text small">${esc(row.codes.filter(Boolean).join(', '))}</div>` : ''}
          <div>${reviewBadge(row)}</div>`;
       proofDialog.querySelectorAll('[data-proof-approve], [data-proof-reject]').forEach((b) => { b.hidden = row.status !== 'pending'; });
@@ -1109,8 +1109,8 @@
     payUsersTable.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-pay-user]');
       if (!btn) return;
-      const { name, count, total, currency } = btn.dataset;
-      if (!(await confirmUI({ title: 'Mark as paid?', message: `All bills of ${name} will be marked as Paid.`, details: [['Count', `${count} order(s)`], ['Total', money(total, currency)]], tone: 'success', okText: '✓ Mark paid' }))) return;
+      const { name, count, total } = btn.dataset;
+      if (!(await confirmUI({ title: 'Mark as paid?', message: `All bills of ${name} will be marked as Paid.`, details: [['Count', `${count} order(s)`], ['Total', total]], tone: 'success', okText: '✓ Mark paid' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/payments/users/${btn.dataset.payUser}/pay`)).message);
@@ -1284,11 +1284,16 @@
       const count = qr ? qr.count : p.count;
       const total = qr ? qr.amount : p.total;
       q('[data-pay-count]').textContent = `${count} order(s)`;
-      q('[data-pay-price]').textContent = m(p.price);
+      // Harga per order disimpan di tiap order; null = harganya berbeda-beda
+      const unit = qr ? qr.price : p.price;
+      const unitCur = qr ? qr.currency : cur;
+      const times = (n, price, c) => (price != null ? `${n} × ${m(price, c)}` : `${n} order(s)`);
+      const later = p.otherCount ? ` · ${p.otherCount} order(s) in another currency can be paid after this` : '';
+      q('[data-pay-price]').textContent = unit != null ? m(unit, unitCur) : 'Varies';
       q('[data-pay-total]').textContent = qr ? m(total, qr.currency) : m(total);
       q('[data-pay-formula]').textContent = qr
-        ? `${qr.count} × ${m(qr.price, qr.currency)} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this QR is done` : ''}`
-        : p.count ? `${p.count} × ${m(p.price)} = ${m(p.total)}` : 'No bills. All orders are paid.';
+        ? `${times(qr.count, qr.price, qr.currency)} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this QR is done` : ''}`
+        : p.count ? `${times(p.count, p.price, cur)} = ${m(p.total)}${later}` : 'No bills. All orders are paid.';
       const codes = q('[data-pay-codes]');
       const list = qr ? qr.codes.map((c) => ({ code: c })) : p.orders;
       codes.hidden = !list.length;
