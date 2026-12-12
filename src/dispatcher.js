@@ -1,6 +1,6 @@
 // Pengiriman order otomatis ke server API (menu Server).
-// Order baru masuk antrean (dispatch.status = queued). Dispatcher mengirimnya dengan POST <apiUrl>/api/link {"url": link}
-// ke server yang:
+// Order baru masuk antrean (dispatch.status = queued). Dispatcher mengirimnya dengan
+// POST <apiUrl>/api/link {"url": link, "count": target - progres} (jumlah yang masih dibutuhkan order) ke server yang:
 //   - mengaktifkan "Terima order otomatis",
 //   - tidak sedang memproses order: tidak memegang job yang masih berjalan, dan inProgress dari server = 0,
 //   - punya remaining > 0 (GET /api/remaining?list=0); remaining terbanyak didahulukan.
@@ -102,6 +102,11 @@ async function queue(orderId) {
 function assignedOf(order) {
   const d = order.dispatch || {};
   return d.assignedServer || ((d.sends || 0) > 0 && d.server) || null;
+}
+
+// Jumlah yang masih dibutuhkan order (dikirim sebagai "count" ke /api/link), minimal 1
+function needOf(order) {
+  return Math.max(1, (order.target || Order.DEFAULT_TARGET) - (order.clicks || 0));
 }
 
 // Status job di server dari GET /api/jobs/:id: 'running' | 'finished' | null (tidak terbaca)
@@ -289,7 +294,8 @@ async function cycle() {
 
     try {
       lastSend.set(sid, Date.now()); // dicatat sebelum request: job bisa saja sudah diterima walau balasannya gagal
-      const { data } = await serverApi.link(c.server, claimed.link);
+      const count = needOf(claimed);
+      const { data } = await serverApi.link(c.server, claimed.link, count);
       const updated = await Order.findByIdAndUpdate(
         claimed._id,
         {
@@ -307,7 +313,7 @@ async function cycle() {
         { returnDocument: 'after' }
       );
       remainingCache.delete(sid);
-      log(`order ${claimed.code || claimed._id} -> ${c.server.name}${updated?.dispatch?.jobId ? ` (job ${updated.dispatch.jobId})` : ''}, kirim ke-${updated?.dispatch?.sends || 1}, progres ${claimed.clicks || 0}/${claimed.target}`);
+      log(`order ${claimed.code || claimed._id} -> ${c.server.name}${updated?.dispatch?.jobId ? ` (job ${updated.dispatch.jobId})` : ''}, count ${count}, kirim ke-${updated?.dispatch?.sends || 1}, progres ${claimed.clicks || 0}/${claimed.target}`);
       notify(claimed);
     } catch (err) {
       // Gagal: kembalikan ke antrean, server ini istirahat sebentar, coba server lain

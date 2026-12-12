@@ -4,7 +4,7 @@
 //   GET <apiUrl>/api/remaining[?list=0][&tag=Farm]
 //   GET <apiUrl>/api/jobs
 //   GET <apiUrl>/api/jobs/:id
-//   POST <apiUrl>/api/link  {"url": "<link order>"}  -> kirim order ke server
+//   POST <apiUrl>/api/link  {"url": "<link order>", "count": <jumlah yang dibutuhkan>}  -> kirim order ke server
 const TIMEOUT_MS = Math.max(1000, parseInt(process.env.SERVER_API_TIMEOUT_MS, 10) || 10000);
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -96,7 +96,7 @@ const api = {
   remaining: (server, { list, tag } = {}) => call(server, '/api/remaining', { list, tag }),
   jobs: (server) => call(server, '/api/jobs'),
   job: (server, id) => call(server, `/api/jobs/${encodeURIComponent(id)}`),
-  link: (server, url) => call(server, '/api/link', {}, { method: 'POST', body: { url } }),
+  link: (server, url, count) => call(server, '/api/link', {}, { method: 'POST', body: count > 0 ? { url, count } : { url } }),
 };
 
 /**
