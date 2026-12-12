@@ -63,13 +63,13 @@ async function findServer(req, res) {
   if (appId) server = await Server.findOne({ appId });
   else if (TOKEN_RE.test(token)) server = await Server.findOne({ webhookToken: token });
   if (!server) {
-    const who = appId ? `appId tidak dikenal "${appId}"` : token ? `token tidak dikenal …${token.slice(-6)}` : 'tanpa appId';
+    const who = appId ? `unknown appId "${appId}"` : token ? `unknown token …${token.slice(-6)}` : 'no appId';
     const what = b ? ` ${str(b.event, 100) || '-'} ${str(b.urlCode, 200)}`.trimEnd() : '';
-    const lost = b && str(b.event, 100) === 'game_result' && str(b.urlCode, 200) ? ' (hasil game ini TIDAK dihitung)' : '';
-    log(`ditolak 404 (${who}) ${req.method}${what} dari ${clientIp(req)}${lost}`);
+    const lost = b && str(b.event, 100) === 'game_result' && str(b.urlCode, 200) ? ' (this game result was NOT counted)' : '';
+    log(`rejected 404 (${who}) ${req.method}${what} from ${clientIp(req)}${lost}`);
     res.status(404).json({
       ok: false,
-      error: appId ? `appId "${appId}" tidak terdaftar. Samakan dengan App ID di menu Server.` : 'appId wajib diisi, mis. {"appId": "dune-798e34", ...}.',
+      error: appId ? `appId "${appId}" is not registered. Match it with the App ID in the Servers menu.` : 'appId is required, e.g. {"appId": "dune-798e34", ...}.',
     });
   }
   return server;
@@ -112,13 +112,13 @@ function parseBody(text) {
 const jsonBody = (req, res, next) =>
   express.text({ limit: '100kb', type: () => true })(req, res, (err) => {
     if (err) {
-      log(`ditolak 400 (body tidak terbaca: ${err.message}) dari ${clientIp(req)}`);
-      return res.status(400).json({ ok: false, error: 'Body tidak bisa dibaca.' });
+      log(`rejected 400 (unreadable body: ${err.message}) from ${clientIp(req)}`);
+      return res.status(400).json({ ok: false, error: 'Body could not be read.' });
     }
     const body = parseBody(req.body);
     if (body === null) {
-      log(`ditolak 400 (body bukan JSON/form, Content-Type: ${req.get('content-type') || '-'}) dari ${clientIp(req)}`);
-      return res.status(400).json({ ok: false, error: 'Body harus JSON yang valid.' });
+      log(`rejected 400 (body is not JSON/form, Content-Type: ${req.get('content-type') || '-'}) from ${clientIp(req)}`);
+      return res.status(400).json({ ok: false, error: 'Body must be valid JSON.' });
     }
     req.body = body;
     next();
@@ -127,7 +127,7 @@ const jsonBody = (req, res, next) =>
 // Cek dari browser / server: GET /webhook?appId=dune-798e34 (atau link lama GET /webhook/<token>)
 async function check(req, res) {
   const server = await findServer(req, res);
-  if (server) res.json({ ok: true, server: server.name, message: 'Webhook aktif. Kirim hasil game dengan POST JSON ke /webhook berisi appId server ini.' });
+  if (server) res.json({ ok: true, server: server.name, message: 'Webhook active. Send game results as POST JSON to /webhook containing this server\'s appId.' });
 }
 router.get('/', check);
 router.get('/:token', check);
@@ -137,8 +137,8 @@ async function receive(req, res) {
   if (!server) return;
   const b = req.body;
   if (!b || typeof b !== 'object' || Array.isArray(b)) {
-    log(`ditolak 400 (body bukan objek JSON) untuk ${server.name} dari ${clientIp(req)}`);
-    return res.status(400).json({ ok: false, error: 'Body harus objek JSON.' });
+    log(`rejected 400 (body is not a JSON object) for ${server.name} from ${clientIp(req)}`);
+    return res.status(400).json({ ok: false, error: 'Body must be a JSON object.' });
   }
 
   const event = str(b.event, 100);
@@ -174,8 +174,8 @@ async function receive(req, res) {
     });
   } catch (err) {
     if (err.code === 11000) {
-      log(`${server.name}: duplikat ${event || '-'} ${urlCode || ''} dari ${clientIp(req)}`);
-      return res.json({ ok: true, result: 'duplicate', message: 'Event ini sudah diterima sebelumnya.' });
+      log(`${server.name}: duplicate ${event || '-'} ${urlCode || ''} from ${clientIp(req)}`);
+      return res.json({ ok: true, result: 'duplicate', message: 'This event was already received.' });
     }
     throw err;
   }
@@ -188,7 +188,7 @@ async function receive(req, res) {
   const progress = order ? `${order.clicks ?? 0}/${order.target ?? Order.DEFAULT_TARGET}` : '';
   await WebhookEvent.updateOne({ _id: doc._id }, { $set: { result, order: order ? order._id : null, progress } });
   if (result === 'counted') publishOrder('updated', order);
-  log(`${server.name}: ${event || '-'} ${urlCode || ''} -> ${result}${progress ? ` (${progress})` : ''} dari ${clientIp(req)}`);
+  log(`${server.name}: ${event || '-'} ${urlCode || ''} -> ${result}${progress ? ` (${progress})` : ''} from ${clientIp(req)}`);
   publish('webhook', { type: 'created', id: String(doc._id), server: String(server._id), result }); // menu History Webhook
 
   res.json({

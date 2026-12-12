@@ -19,7 +19,7 @@ const isProd = process.env.NODE_ENV === 'production';
 const PORT = process.env.PORT || 3000;
 
 if (isProd && !process.env.SESSION_SECRET) {
-  throw new Error('SESSION_SECRET wajib diisi di production.');
+  throw new Error('SESSION_SECRET is required in production.');
 }
 
 const app = express();
@@ -105,8 +105,8 @@ app.use('/', require('./routes/user'));
 const wantsJson = (req) => (req.get('Accept') || '').includes('application/json');
 
 app.use((req, res) => {
-  if (wantsJson(req)) return res.status(404).json({ ok: false, error: 'Tidak ditemukan.' });
-  res.status(404).render('error', { title: 'Tidak ditemukan', status: 404, message: 'Halaman yang Anda cari tidak ada.' });
+  if (wantsJson(req)) return res.status(404).json({ ok: false, error: 'Not found.' });
+  res.status(404).render('error', { title: 'Not found', status: 404, message: 'The page you are looking for does not exist.' });
 });
 
 // eslint-disable-next-line no-unused-vars
@@ -114,28 +114,28 @@ app.use((err, req, res, next) => {
   const isNotFound = err.name === 'CastError' || err.status === 404;
   if (!isNotFound) console.error(err);
   const status = isNotFound ? 404 : 500;
-  const message = isNotFound ? 'Data tidak ditemukan.' : 'Terjadi kesalahan pada server.';
+  const message = isNotFound ? 'Data not found.' : 'Something went wrong on the server.';
   if (wantsJson(req)) return res.status(status).json({ ok: false, error: message });
-  res.status(status).render('error', { title: isNotFound ? 'Tidak ditemukan' : 'Error', status, message });
+  res.status(status).render('error', { title: isNotFound ? 'Not found' : 'Error', status, message });
 });
 
 // Tampilkan URI tanpa password di log
 const safeUri = (uri) => uri.replace(/\/\/([^:@/]+):[^@/]*@/, '//$1:****@');
 
 function explainDbError(err) {
-  const lines = [`Gagal terhubung ke MongoDB (${safeUri(MONGODB_URI)}, database "${MONGODB_DB}"): ${err.message}`];
+  const lines = [`Failed to connect to MongoDB (${safeUri(MONGODB_URI)}, database "${MONGODB_DB}"): ${err.message}`];
   if (err.code === 18 || /auth/i.test(err.message)) {
     lines.push(
-      'Penyebab umum "Authentication failed":',
-      '  1. Username/password di MONGODB_URI salah.',
-      '  2. URI memuat nama database (mis. .../duneevent) padahal user dibuat di "admin" (mis. root):',
-      '     hapus nama database dari URI dan isi MONGODB_DB, atau tambahkan ?authSource=admin.',
-      '  3. Password mengandung karakter khusus (@ : / ? # % [ ]): tulis dalam bentuk URL-encoded,',
-      '     mis. "p@ss#1" -> "p%40ss%231".',
-      '  Contoh: MONGODB_URI=mongodb://root:PASSWORD@127.0.0.1:27017  dan  MONGODB_DB=duneevent'
+      'Common causes of "Authentication failed":',
+      '  1. Wrong username/password in MONGODB_URI.',
+      '  2. The URI contains a database name (e.g. .../duneevent) but the user was created in "admin" (e.g. root):',
+      '     remove the database name from the URI and set MONGODB_DB, or add ?authSource=admin.',
+      '  3. The password contains special characters (@ : / ? # % [ ]): write it URL-encoded,',
+      '     e.g. "p@ss#1" -> "p%40ss%231".',
+      '  Example: MONGODB_URI=mongodb://root:PASSWORD@127.0.0.1:27017  and  MONGODB_DB=duneevent'
     );
   } else if (/ECONNREFUSED|ENOTFOUND|Server selection timed out/i.test(err.message)) {
-    lines.push('MongoDB tidak bisa dijangkau: pastikan service MongoDB berjalan dan host/port di MONGODB_URI benar.');
+    lines.push('MongoDB is unreachable: make sure the MongoDB service is running and the host/port in MONGODB_URI is correct.');
   }
   return lines.join('\n');
 }
@@ -144,7 +144,7 @@ connectDB()
   .then(async (conn) => {
     sessionMiddleware = createSession(conn.getClient());
     await runMigrations();
-    app.listen(PORT, () => console.log(`DuneEvent berjalan di http://localhost:${PORT}`));
+    app.listen(PORT, () => console.log(`DuneEvent running at http://localhost:${PORT}`));
     qris.start(); // pembayaran QRIS Duitku (nonaktif jika DUITKU_MERCHANT_CODE / DUITKU_API_KEY kosong)
     dispatcher.start(); // kirim order baru ke server API (menu Server)
   })

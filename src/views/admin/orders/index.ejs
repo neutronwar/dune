@@ -1,52 +1,76 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <h1>Order <span class="live" data-live>Live</span></h1>
-    <p class="muted"><span data-total>–</span> order ditemukan</p>
+    <h1>Orders <span class="live" data-live>Live</span></h1>
+    <p class="muted"><span data-total>–</span> orders found</p>
   </div>
-  <button type="button" class="btn btn-primary" data-open="order-dialog">+ Tambah order</button>
+  <button type="button" class="btn btn-primary" data-open="order-dialog">+ Add order</button>
 </div>
 
 <dialog id="order-dialog" class="dialog">
   <form class="form" data-order-form novalidate>
     <div class="dialog-head">
-      <h2>Tambah order</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+      <h2>Add order</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
     </div>
     <div class="alert alert-error" data-order-form-error hidden></div>
-    <label>User pemilik order
+    <label>Order owner
       <select name="user" required>
-        <option value="">Pilih user…</option>
+        <option value="">Select user…</option>
         <% users.forEach((u) => { %>
-          <option value="<%= u.id %>"><%= u.name %> (@<%= u.username %>)<%= u.role === 'admin' ? ' · admin' : '' %><%= u.id === me ? ' · saya' : '' %></option>
+          <option value="<%= u.id %>"><%= u.name %> (@<%= u.username %>)<%= u.role === 'admin' ? ' · admin' : '' %><%= u.id === me ? ' · me' : '' %></option>
         <% }) %>
       </select>
     </label>
-    <label>Link order
+    <label>Order links
       <textarea name="links" rows="5" required placeholder="https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi" spellcheck="false"></textarea>
-      <small class="muted field-hint">Satu link per baris (maks 100). Setiap link harus memiliki <code>?code=</code>; tiap baris jadi satu order.</small>
+      <small class="muted field-hint">One link per line (max 100). Every link must contain <code>?code=</code>; each line becomes one order.</small>
     </label>
     <div class="form-row">
-      <label>Target klik
+      <label>Click target
         <input type="number" name="target" min="1" max="1000" value="<%= defaultTarget %>" required>
       </label>
-      <label>Pembayaran
+      <label>Payment
         <select name="paymentStatus">
-          <option value="unpaid">Belum bayar (ditagihkan ke user)</option>
-          <option value="paid">Lunas</option>
+          <option value="unpaid">Unpaid (billed to user)</option>
+          <option value="paid">Paid</option>
         </select>
       </label>
     </div>
-    <label class="check"><input type="checkbox" name="dispatch" checked> Kirim otomatis ke server</label>
+    <label class="check"><input type="checkbox" name="dispatch" checked> Send to server automatically</label>
     <div class="form-actions">
-      <button type="button" class="btn btn-ghost" data-close>Batal</button>
-      <button class="btn btn-primary" data-order-submit>Tambah</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary" data-order-submit>Add</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="owner-dialog" class="dialog">
+  <form class="form" data-owner-form novalidate>
+    <div class="dialog-head">
+      <h2>Change owner</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+    </div>
+    <div class="alert alert-error" data-owner-form-error hidden></div>
+    <p class="muted small" data-owner-info></p>
+    <label>New owner
+      <select name="user" required>
+        <option value="">Select user…</option>
+        <% users.forEach((u) => { %>
+          <option value="<%= u.id %>"><%= u.name %> (@<%= u.username %>)<%= u.role === 'admin' ? ' · admin' : '' %></option>
+        <% }) %>
+      </select>
+    </label>
+    <small class="muted field-hint">Unpaid orders move to the new owner's bill (their price &amp; currency). Paid orders stay Paid with their original amount.</small>
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary" data-owner-submit>Change owner</button>
     </div>
   </form>
 </dialog>
 
 <nav class="tabs">
-  <a href="/admin/orders" data-status-tab="" class="<%= !status ? 'active' : '' %>">Semua</a>
+  <a href="/admin/orders" data-status-tab="" class="<%= !status ? 'active' : '' %>">All</a>
   <% Object.entries(STATUS_LABEL).forEach(([key, label]) => { %>
     <a href="/admin/orders?status=<%= key %>" data-status-tab="<%= key %>" class="<%= status === key ? 'active' : '' %>"><%= label %></a>
   <% }) %>
@@ -54,7 +78,7 @@
 
 <div class="card table-card">
   <table class="table" data-table="admin-orders" data-status="<%= status %>">
-    <thead><tr><th>Tanggal</th><th>User</th><th>Link</th><th>Status</th><th>Pembayaran</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>Date</th><th>User</th><th>Link</th><th>Status</th><th>Payment</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </div>
 <%- include('../../partials/admin-end') %>

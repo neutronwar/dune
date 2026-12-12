@@ -24,19 +24,19 @@ function bodyMessage(data) {
 }
 
 function networkMessage(err) {
-  if (err.name === 'TimeoutError' || err.name === 'AbortError') return `Server tidak merespons dalam ${TIMEOUT_MS / 1000} detik.`;
+  if (err.name === 'TimeoutError' || err.name === 'AbortError') return `Server did not respond within ${TIMEOUT_MS / 1000} seconds.`;
   const code = err.cause?.code || err.code;
   const known = {
-    ECONNREFUSED: 'Koneksi ditolak (server mati atau port salah).',
-    ENOTFOUND: 'Host tidak ditemukan (cek URL).',
-    EAI_AGAIN: 'Host tidak ditemukan (DNS gagal).',
-    ECONNRESET: 'Koneksi terputus oleh server.',
-    EHOSTUNREACH: 'Host tidak bisa dijangkau.',
-    ETIMEDOUT: 'Koneksi timeout.',
-    CERT_HAS_EXPIRED: 'Sertifikat HTTPS server kedaluwarsa.',
-    DEPTH_ZERO_SELF_SIGNED_CERT: 'Sertifikat HTTPS server self-signed.',
+    ECONNREFUSED: 'Connection refused (server down or wrong port).',
+    ENOTFOUND: 'Host not found (check the URL).',
+    EAI_AGAIN: 'Host not found (DNS failed).',
+    ECONNRESET: 'Connection reset by the server.',
+    EHOSTUNREACH: 'Host unreachable.',
+    ETIMEDOUT: 'Connection timed out.',
+    CERT_HAS_EXPIRED: 'The server\'s HTTPS certificate has expired.',
+    DEPTH_ZERO_SELF_SIGNED_CERT: 'The server\'s HTTPS certificate is self-signed.',
   };
-  return known[code] || `Gagal menghubungi server: ${err.cause?.message || err.message}`;
+  return known[code] || `Failed to contact the server: ${err.cause?.message || err.message}`;
 }
 
 /**
@@ -67,13 +67,13 @@ async function call(server, path, query = {}, { method = 'GET', body } = {}) {
 
   if (res.status >= 300 && res.status < 400) {
     const to = res.headers.get('location');
-    throw new ServerApiError(`Server mengalihkan ke ${to || 'alamat lain'} (HTTP ${res.status}): perbarui URL server.`);
+    throw new ServerApiError(`Server redirected to ${to || 'another address'} (HTTP ${res.status}): update the server URL.`);
   }
 
   const size = Number(res.headers.get('content-length'));
-  if (size > MAX_BYTES) throw new ServerApiError('Respons server terlalu besar.');
+  if (size > MAX_BYTES) throw new ServerApiError('Server response is too large.');
   const text = await res.text();
-  if (text.length > MAX_BYTES) throw new ServerApiError('Respons server terlalu besar.');
+  if (text.length > MAX_BYTES) throw new ServerApiError('Server response is too large.');
 
   let data = text;
   try {
@@ -84,9 +84,9 @@ async function call(server, path, query = {}, { method = 'GET', body } = {}) {
 
   if (!res.ok) {
     const detail = bodyMessage(data);
-    if (res.status === 401 || res.status === 403) throw new ServerApiError(`API key ditolak (HTTP ${res.status})${detail ? `: ${detail}` : ''}.`);
-    if (res.status === 404) throw new ServerApiError(`${path}: tidak ditemukan (HTTP 404)${detail ? `: ${detail}` : ''}.`);
-    throw new ServerApiError(`Server membalas HTTP ${res.status}${detail ? `: ${detail}` : ''}.`);
+    if (res.status === 401 || res.status === 403) throw new ServerApiError(`API key rejected (HTTP ${res.status})${detail ? `: ${detail}` : ''}.`);
+    if (res.status === 404) throw new ServerApiError(`${path}: not found (HTTP 404)${detail ? `: ${detail}` : ''}.`);
+    throw new ServerApiError(`Server replied HTTP ${res.status}${detail ? `: ${detail}` : ''}.`);
   }
   return { data, latencyMs };
 }

@@ -3,9 +3,9 @@
   <div class="container topbar-inner">
     <a href="/dashboard" class="brand">Dune<span>Event</span></a>
     <div class="topbar-user">
-      <% if (currentUser.role === 'admin') { %><a href="/admin" class="btn btn-sm btn-ghost">Panel Admin</a><% } %>
+      <% if (currentUser.role === 'admin') { %><a href="/admin" class="btn btn-sm btn-ghost">Admin Panel</a><% } %>
       <span class="avatar" title="@<%= currentUser.username %>"><%= initials(currentUser.name) %></span>
-      <form method="post" action="/logout"><button class="btn btn-ghost btn-sm">Keluar</button></form>
+      <form method="post" action="/logout"><button class="btn btn-ghost btn-sm">Log out</button></form>
     </div>
   </div>
 </header>

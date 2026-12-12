@@ -372,6 +372,8 @@ div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
 .pay-binance .pay-account-label { color: #8a6100; }
 .pay-binance .pay-method { background: #f0b90b; color: #1e2026; }
 .pay-binance .pay-account-row + .pay-account-row { margin-top: .6rem; }
+.order-limit { margin: 0 0 .8rem; }
+.order-limit.is-full { color: var(--danger); }
 .pay-usdt { margin: .35rem 0 .2rem; font-size: .95rem; }
 .pay-usdt strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .pay-address { font-size: .9rem; letter-spacing: 0; word-break: break-all; flex: 1 1 12rem; }

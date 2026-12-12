@@ -44,7 +44,7 @@ const row = (e) => ({
 router.get('/', async (req, res) => {
   const servers = await Server.find().sort({ name: 1 }).select('name');
   res.render('admin/webhooks/index', {
-    title: 'History Webhook',
+    title: 'Webhook History',
     servers: servers.map((s) => ({ id: String(s._id), name: s.name })),
     results: WebhookEvent.RESULT_LABEL,
     server: mongoose.isValidObjectId(req.query.server) ? String(req.query.server) : '',
@@ -90,9 +90,9 @@ router.get('/api', async (req, res) => {
 
 // Detail satu event: payload mentah + asal request
 router.get('/api/:id', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Event tidak ditemukan.');
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Event not found.');
   const e = await WebhookEvent.findById(req.params.id).populate('server', 'name').populate('order', 'code link status clicks target');
-  if (!e) throw notFound('Event tidak ditemukan.');
+  if (!e) throw notFound('Event not found.');
   let payload = e.payload;
   try { payload = JSON.parse(e.payload); } catch { /* simpan apa adanya */ }
   res.json({

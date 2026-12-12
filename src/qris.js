@@ -62,7 +62,7 @@ async function settlePaid(paymentId, { reference } = {}) {
     // Terlambat: QR sudah dianggap kedaluwarsa/dibatalkan tetapi ternyata dibayar
     payment = await Payment.findOneAndUpdate(
       { _id: paymentId, gateway: 'duitku', status: { $in: ['expired', 'cancelled'] } },
-      { $set: { ...set, note: 'Dibayar setelah QR kedaluwarsa/dibatalkan.' } },
+      { $set: { ...set, note: 'Paid after the QR expired/was cancelled.' } },
       { returnDocument: 'after' }
     ).populate('user', 'name username');
     if (!payment) return null; // sudah lunas sebelumnya / tidak ada
@@ -81,7 +81,7 @@ async function settlePaid(paymentId, { reference } = {}) {
       { _id: { $in: payment.orders }, paymentStatus: 'unpaid' },
       { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, paidCurrency: payment.currency || 'IDR', payment: payment._id } }
     ));
-    log(`PERINGATAN: pembayaran ${payment._id} masuk setelah kedaluwarsa: ${modifiedCount}/${payment.count} order dilunasi, cek kemungkinan bayar ganda`);
+    log(`WARNING: payment ${payment._id} arrived after expiry: ${modifiedCount}/${payment.count} orders settled, check for possible double payment`);
   }
 
   notifyUser(payment.user?._id || payment.user);
@@ -121,24 +121,24 @@ async function syncPayment(paymentId, { force = false } = {}) {
   try {
     st = await duitku.checkStatus(payment._id);
   } catch (e) {
-    log(`cek status ${payment._id} gagal:`, e.message);
-    if (pastExpiry > FORCE_EXPIRE_MS) return (await settleUnpaid(payment._id, 'expired', '', 'QR kedaluwarsa.')) || payment;
+    log(`status check ${payment._id} failed:`, e.message);
+    if (pastExpiry > FORCE_EXPIRE_MS) return (await settleUnpaid(payment._id, 'expired', '', 'QR expired.')) || payment;
     return payment;
   }
 
   if (st.statusCode === duitku.STATUS.SUCCESS) {
     if (st.amount && Math.round(st.amount) !== Math.round(payment.amount)) {
-      log(`PERINGATAN: nominal ${payment._id} di Duitku (${st.amount}) beda dengan tagihan (${payment.amount}); tidak dilunasi otomatis.`);
+      log(`WARNING: amount of ${payment._id} at Duitku (${st.amount}) differs from the bill (${payment.amount}); not settled automatically.`);
       return payment;
     }
     return (await settlePaid(payment._id, { reference: st.reference })) || Payment.findById(payment._id);
   }
   if (st.statusCode === duitku.STATUS.FAILED) {
-    return (await settleUnpaid(payment._id, 'expired', st.statusCode, 'QR kedaluwarsa atau pembayaran gagal.')) || Payment.findById(payment._id);
+    return (await settleUnpaid(payment._id, 'expired', st.statusCode, 'QR expired or payment failed.')) || Payment.findById(payment._id);
   }
   // 01 (menunggu) atau kode lain: tunggu, kecuali sudah lewat masa berlaku + toleransi
   await Payment.updateOne({ _id: payment._id }, { $set: { 'duitku.statusCode': st.statusCode } });
-  if (pastExpiry > EXPIRE_GRACE_MS) return (await settleUnpaid(payment._id, 'expired', st.statusCode, 'QR kedaluwarsa.')) || payment;
+  if (pastExpiry > EXPIRE_GRACE_MS) return (await settleUnpaid(payment._id, 'expired', st.statusCode, 'QR expired.')) || payment;
   return payment;
 }
 
@@ -146,7 +146,7 @@ async function syncPayment(paymentId, { force = false } = {}) {
 async function activeFor(userId, { sync = true } = {}) {
   const payment = await Payment.findOne({ user: userId, gateway: 'duitku', status: 'pending' }).sort({ createdAt: -1 });
   if (!payment || !sync) return payment;
-  const synced = await syncPayment(payment._id).catch((e) => { log('sinkron gagal:', e.message); return payment; });
+  const synced = await syncPayment(payment._id).catch((e) => { log('sync failed:', e.message); return payment; });
   return synced?.status === 'pending' ? synced : null;
 }
 
@@ -156,13 +156,13 @@ const isExpired = (p) => Boolean(p?.duitku?.expiresAt && new Date(p.duitku.expir
 // QRIS hanya Rupiah: user bermata uang selain IDR ditolak (bayar manual).
 async function createFor(user) {
   const pricing = priceOf(user);
-  if (pricing.currency !== 'IDR') throw httpError(409, 'QRIS hanya untuk tagihan Rupiah.');
+  if (pricing.currency !== 'IDR') throw httpError(409, 'QRIS is only for Rupiah bills.');
   const existing = await activeFor(user._id);
   if (existing && !isExpired(existing)) return { payment: existing, created: false };
   if (existing) {
     // QR lama sudah habis: pastikan belum dibayar, lalu lepas ordernya agar bisa dibuat QR baru
     const synced = await syncPayment(existing._id, { force: true }).catch(() => existing);
-    if (synced?.status === 'pending') await settleUnpaid(existing._id, 'expired', '', 'QR kedaluwarsa.');
+    if (synced?.status === 'pending') await settleUnpaid(existing._id, 'expired', '', 'QR expired.');
   }
 
   const paymentId = new mongoose.Types.ObjectId();
@@ -171,7 +171,7 @@ async function createFor(user) {
     // Permintaan bersamaan: QR mungkin baru saja dibuat
     const again = await activeFor(user._id, { sync: false });
     if (again) return { payment: again, created: false };
-    throw httpError(409, 'Tidak ada tagihan yang perlu dibayar.');
+    throw httpError(409, 'There is no bill to pay.');
   }
 
   try {
@@ -212,8 +212,8 @@ async function createFor(user) {
     // Gagal: kembalikan order ke Belum bayar
     await Order.updateMany({ payment: paymentId, paymentStatus: 'pending' }, { $set: { paymentStatus: 'unpaid', payment: null } });
     if (e instanceof duitku.DuitkuError) {
-      log(`buat transaksi gagal untuk @${user.username}:`, e.message);
-      throw httpError(502, 'QRIS belum bisa dibuat saat ini. Coba lagi beberapa saat lagi.');
+      log(`create transaction failed for @${user.username}:`, e.message);
+      throw httpError(502, 'QRIS cannot be created right now. Please try again shortly.');
     }
     throw e;
   }
@@ -221,32 +221,32 @@ async function createFor(user) {
 
 // User membatalkan QR aktif. Dicek dulu ke Duitku agar pembayaran yang sudah masuk tidak dibatalkan.
 async function cancelFor(userId, paymentId) {
-  if (!mongoose.isValidObjectId(paymentId)) throw httpError(404, 'Pembayaran tidak ditemukan.');
+  if (!mongoose.isValidObjectId(paymentId)) throw httpError(404, 'Payment not found.');
   const payment = await Payment.findOne({ _id: paymentId, user: userId, gateway: 'duitku' });
-  if (!payment) throw httpError(404, 'Pembayaran tidak ditemukan.');
+  if (!payment) throw httpError(404, 'Payment not found.');
   if (payment.status !== 'pending') return payment;
   const synced = await syncPayment(payment._id, { force: true }).catch(() => payment);
   if (synced?.status !== 'pending') return synced;
-  return (await settleUnpaid(payment._id, 'cancelled', '', 'Dibatalkan oleh user.')) || Payment.findById(payment._id);
+  return (await settleUnpaid(payment._id, 'cancelled', '', 'Cancelled by user.')) || Payment.findById(payment._id);
 }
 
 // Callback dari Duitku (sudah divalidasi signature-nya oleh pemanggil)
 async function handleCallback(body) {
   const id = String(body.merchantOrderId || '');
-  if (!mongoose.isValidObjectId(id)) return { ok: false, reason: 'merchantOrderId tidak dikenal' };
+  if (!mongoose.isValidObjectId(id)) return { ok: false, reason: 'unknown merchantOrderId' };
   const payment = await Payment.findOne({ _id: id, gateway: 'duitku' });
-  if (!payment) return { ok: false, reason: 'pembayaran tidak ditemukan' };
+  if (!payment) return { ok: false, reason: 'payment not found' };
 
   if (String(body.resultCode) === '00') {
     if (Math.round(Number(body.amount)) !== Math.round(payment.amount)) {
-      log(`PERINGATAN: callback ${id} nominal ${body.amount} beda dengan tagihan ${payment.amount}; tidak dilunasi otomatis.`);
-      return { ok: false, reason: 'nominal tidak sesuai' };
+      log(`WARNING: callback ${id} amount ${body.amount} differs from the bill ${payment.amount}; not settled automatically.`);
+      return { ok: false, reason: 'amount mismatch' };
     }
-    if (await settlePaid(payment._id, { reference: String(body.reference || '') })) log(`pembayaran ${id} LUNAS (callback, ref ${body.reference || '-'})`);
+    if (await settlePaid(payment._id, { reference: String(body.reference || '') })) log(`payment ${id} PAID (callback, ref ${body.reference || '-'})`);
     return { ok: true };
   }
   // Selain 00: pastikan lewat cek status (arti kode selain 00 di callback tidak selalu final)
-  await syncPayment(payment._id, { force: true }).catch((e) => log('sinkron setelah callback gagal:', e.message));
+  await syncPayment(payment._id, { force: true }).catch((e) => log('sync after callback failed:', e.message));
   return { ok: true };
 }
 
@@ -261,7 +261,7 @@ async function sweep() {
     status: 'pending',
     $or: [{ 'duitku.expiresAt': { $lt: new Date(now) } }, { 'duitku.checkedAt': null }, { 'duitku.checkedAt': { $lt: new Date(now - 60 * 1000) } }],
   }).select('_id').limit(20);
-  for (const p of due) await syncPayment(p._id).catch((e) => log('sinkron berkala gagal:', e.message));
+  for (const p of due) await syncPayment(p._id).catch((e) => log('periodic sync failed:', e.message));
 
   // Order yang terkunci ke pembayaran yang tidak pernah tersimpan (mis. server mati di tengah proses)
   const stuck = await Order.distinct('payment', { paymentStatus: 'pending', payment: { $ne: null }, updatedAt: { $lt: new Date(now - 10 * 60 * 1000) } });
@@ -270,23 +270,23 @@ async function sweep() {
     const orphan = stuck.filter((id) => !known.has(String(id)));
     if (orphan.length) {
       const { modifiedCount } = await Order.updateMany({ payment: { $in: orphan }, paymentStatus: 'pending' }, { $set: { paymentStatus: 'unpaid', payment: null } });
-      if (modifiedCount) log(`${modifiedCount} order tanpa data pembayaran dikembalikan ke Belum bayar`);
+      if (modifiedCount) log(`${modifiedCount} orders without payment data returned to Unpaid`);
     }
   }
 }
 
 function start() {
   if (!cfg.enabled) {
-    console.log('[duitku] DUITKU_MERCHANT_CODE / DUITKU_API_KEY kosong: memakai pembayaran manual (upload bukti bayar).');
+    console.log('[duitku] DUITKU_MERCHANT_CODE / DUITKU_API_KEY empty: using manual payment (payment proof upload).');
     return;
   }
-  log(`aktif (${cfg.sandbox ? 'SANDBOX' : 'PRODUCTION'}), metode ${cfg.method} ${cfg.methodLabel}, QR berlaku ${cfg.expiryMinutes} menit`);
+  log(`active (${cfg.sandbox ? 'SANDBOX' : 'PRODUCTION'}), method ${cfg.method} ${cfg.methodLabel}, QR valid for ${cfg.expiryMinutes} minutes`);
   log(`callback URL: ${cfg.callbackUrl}`);
   if (/\/\/(localhost|127\.|0\.0\.0\.0)/.test(cfg.callbackUrl)) {
-    log('callback URL tidak bisa diakses Duitku (localhost). Isi APP_URL agar lunas instan; sementara status dicek berkala.');
+    log('callback URL is not reachable by Duitku (localhost). Set APP_URL for instant settlement; meanwhile status is checked periodically.');
   }
   if (timer) return;
-  timer = setInterval(() => sweep().catch((e) => log('pengecek berkala error:', e.message)), 30 * 1000);
+  timer = setInterval(() => sweep().catch((e) => log('periodic checker error:', e.message)), 30 * 1000);
   timer.unref?.();
 }
 

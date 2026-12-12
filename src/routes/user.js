@@ -8,7 +8,7 @@ const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
 const { detectImage, saveProof, removeProof } = require('../utils/proofs');
 const { normalizeLink } = require('../utils/helpers');
-const { formatMoney, priceOf, amountFor } = require('../utils/money');
+const { formatMoney, priceOf, amountFor, roundMoney } = require('../utils/money');
 const qris = require('../qris');
 const dispatcher = require('../dispatcher');
 const duitku = require('../duitku');
@@ -32,9 +32,24 @@ function payViewOf(user) {
   };
 }
 
-const renderPage = (req, res, { status = 200, error = null, link = '' } = {}) => {
+// Batas tagihan belum lunas (USD): { limit, used, price, currency, canOrder } atau null jika tanpa batas.
+// used = order belum lunas (Unpaid + menunggu verifikasi, tidak dibatalkan) x harga user saat ini.
+async function unpaidLimitOf(user) {
+  const pricing = priceOf(user);
+  const limit = payConfig.unpaidLimit[pricing.currency];
+  if (!limit) return null;
+  const count = await Order.countDocuments({ user: user._id, paymentStatus: { $in: ['unpaid', 'pending'] }, status: { $ne: 'cancelled' } });
+  const used = amountFor(count, pricing);
+  return { limit, used, price: pricing.price, currency: pricing.currency, canOrder: roundMoney(used + pricing.price, pricing.currency) <= limit };
+}
+
+const limitError = (l) =>
+  `Your unpaid bill is ${formatMoney(l.used, l.currency)} (limit ${formatMoney(l.limit, l.currency)}). Pay your current bill before placing new orders.`;
+
+const renderPage = async (req, res, { status = 200, error = null, link = '' } = {}) => {
   const pay = payViewOf(req.user);
-  res.status(status).render('user/dashboard', { title: 'Order', orderError: error, link, price: pay.price, currency: pay.currency, pay });
+  const limit = await unpaidLimitOf(req.user);
+  res.status(status).render('user/dashboard', { title: 'Orders', orderError: error, link, price: pay.price, currency: pay.currency, pay, limit });
 };
 
 router.get('/dashboard', requireAuth, (req, res) => renderPage(req, res));
@@ -81,6 +96,8 @@ router.get('/api/payment', requireAuth, async (req, res) => {
     account: { method: pay.method, number: pay.account, name: pay.name },
     binance: pay.binance,
     proofMaxMb: payConfig.proofMaxMb,
+    // Batas tagihan belum lunas (USD), untuk info di dialog order
+    limit: await unpaidLimitOf(req.user),
     // Bukti bayar yang sedang menunggu verifikasi
     pending: pend,
     // Bukti bayar terakhir (untuk menampilkan status/alasan ditolak)
@@ -109,22 +126,22 @@ function payReply(req, res, { ok = true, status, message, data = {} }) {
 // Hanya jika cara bayar user manual (Duitku tidak aktif, atau mata uang user USD).
 router.post('/payments', requireAuth, (req, res, next) => {
   if (payViewOf(req.user).gateway === 'duitku') {
-    return payReply(req, res, { ok: false, status: 409, message: `Pembayaran manual tidak tersedia. Bayar lewat ${payConfig.duitku.methodLabel} di menu Pay.` });
+    return payReply(req, res, { ok: false, status: 409, message: `Manual payment is not available. Pay with ${payConfig.duitku.methodLabel} in the Pay menu.` });
   }
   proofUpload(req, res, async (err) => {
     try {
       if (err) {
         const tooBig = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
-        return payReply(req, res, { ok: false, status: tooBig ? 413 : 400, message: tooBig ? `Ukuran bukti bayar maksimal ${payConfig.proofMaxMb} MB.` : 'Upload bukti bayar gagal.' });
+        return payReply(req, res, { ok: false, status: tooBig ? 413 : 400, message: tooBig ? `Payment proof must be at most ${payConfig.proofMaxMb} MB.` : 'Payment proof upload failed.' });
       }
-      if (!req.file) return payReply(req, res, { ok: false, status: 422, message: 'Pilih foto/screenshot bukti bayar terlebih dahulu.' });
+      if (!req.file) return payReply(req, res, { ok: false, status: 422, message: 'Choose a payment proof photo/screenshot first.' });
       const mimetype = detectImage(req.file.buffer);
-      if (!mimetype) return payReply(req, res, { ok: false, status: 422, message: 'Bukti bayar harus berupa gambar (JPG, PNG, atau WEBP).' });
+      if (!mimetype) return payReply(req, res, { ok: false, status: 422, message: 'Payment proof must be an image (JPG, PNG, or WEBP).' });
 
       // Kunci order yang ditagih ke bukti ini secara atomik (order yang sama tidak bisa masuk dua bukti)
       const paymentId = new mongoose.Types.ObjectId();
       const { modifiedCount } = await Order.updateMany(Order.billableFilter(req.user._id), { $set: { paymentStatus: 'pending', payment: paymentId } });
-      if (!modifiedCount) return payReply(req, res, { ok: false, status: 409, message: 'Tidak ada tagihan yang perlu dibayar.' });
+      if (!modifiedCount) return payReply(req, res, { ok: false, status: 409, message: 'There is no bill to pay.' });
 
       let storedName = null;
       let payment;
@@ -156,7 +173,7 @@ router.post('/payments', requireAuth, (req, res, next) => {
 
       payReply(req, res, {
         status: 201,
-        message: `Bukti bayar terkirim. ${formatMoney(payment.amount, payment.currency)} untuk ${payment.count} order sedang diverifikasi admin.`,
+        message: `Payment proof submitted. ${formatMoney(payment.amount, payment.currency)} for ${payment.count} order(s) is being verified by the admin.`,
         data: { payment: { id: String(payment._id), amount: payment.amount, currency: payment.currency, count: payment.count } },
       });
     } catch (e) {
@@ -174,13 +191,13 @@ const qrisError = (res, e) => {
 
 // Buat QR untuk semua tagihan saat ini (atau kembalikan QR yang masih berlaku)
 router.post('/payments/qris', requireAuth, async (req, res) => {
-  if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Pembayaran QRIS tidak aktif.' });
-  if (payViewOf(req.user).gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Tagihan Anda dalam USD: bayar dengan USDT lewat Binance lalu upload bukti bayar.' });
+  if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'QRIS payment is not active.' });
+  if (payViewOf(req.user).gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Your bill is in USD: pay with USDT via Binance, then upload the payment proof.' });
   try {
     const { payment, created } = await qris.createFor(req.user);
     res.status(created ? 201 : 200).json({
       ok: true,
-      message: created ? `QR ${formatMoney(payment.amount, payment.currency)} untuk ${payment.count} order siap dibayar.` : 'QR yang masih berlaku ditampilkan.',
+      message: created ? `QR for ${formatMoney(payment.amount, payment.currency)} (${payment.count} order(s)) is ready to pay.` : 'Showing the QR that is still valid.',
       qris: await qris.qrisPayload(payment),
     });
   } catch (e) {
@@ -193,10 +210,10 @@ router.post('/payments/:id/cancel', requireAuth, async (req, res) => {
   try {
     const p = await qris.cancelFor(req.user._id, req.params.id);
     const message = {
-      cancelled: 'QR dibatalkan. Order kembali Belum bayar.',
-      approved: 'Pembayaran ini sudah diterima, order sudah Lunas.',
-      expired: 'QR sudah kedaluwarsa. Order kembali Belum bayar.',
-    }[p?.status] || 'Status pembayaran diperbarui.';
+      cancelled: 'QR cancelled. Orders are back to Unpaid.',
+      approved: 'This payment has already been received, orders are Paid.',
+      expired: 'QR has expired. Orders are back to Unpaid.',
+    }[p?.status] || 'Payment status updated.';
     res.json({ ok: true, status: p?.status, message });
   } catch (e) {
     qrisError(res, e);
@@ -207,7 +224,7 @@ router.post('/payments/:id/cancel', requireAuth, async (req, res) => {
 router.post('/payments/duitku/callback', async (req, res) => {
   if (payConfig.gateway !== 'duitku') return res.status(404).send('Not found');
   if (!duitku.verifyCallback(req.body)) {
-    console.log('[duitku] callback ditolak: signature/merchantCode tidak valid');
+    console.log('[duitku] callback rejected: invalid signature/merchantCode');
     return res.status(400).send('Invalid signature');
   }
   const result = await qris.handleCallback(req.body);
@@ -218,11 +235,11 @@ router.post('/payments/duitku/callback', async (req, res) => {
 // Lapor kurang: order Selesai dibuka lagi menjadi Diproses agar diproses ulang.
 // short = jumlah klik yang kurang (1..target); progres dimundurkan menjadi target - short.
 router.post('/orders/:id/report', requireAuth, async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ ok: false, error: 'Order not found.' });
   const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
-  if (!order) return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+  if (!order) return res.status(404).json({ ok: false, error: 'Order not found.' });
   if (order.status !== 'completed') {
-    return res.status(409).json({ ok: false, error: 'Lapor kurang hanya untuk order yang sudah Selesai.' });
+    return res.status(409).json({ ok: false, error: 'Shortfall reports are only for Completed orders.' });
   }
   const target = order.target || Order.DEFAULT_TARGET;
   const short = Math.min(target, Math.max(1, parseInt(req.body.short, 10) || target));
@@ -235,14 +252,14 @@ router.post('/orders/:id/report', requireAuth, async (req, res) => {
     { $set: { status: 'processing', clicks: Math.max(0, target - short), report }, $inc: { reportCount: 1 } },
     { returnDocument: 'after' }
   );
-  if (!updated) return res.status(409).json({ ok: false, error: 'Order ini sudah dilaporkan atau sedang diproses.' });
+  if (!updated) return res.status(409).json({ ok: false, error: 'This order has already been reported or is being processed.' });
 
   publishOrder('updated', updated);
   // Order yang sebelumnya dikirim ke server API: kirim ulang agar diproses lagi
   if (updated.dispatch) await dispatcher.queue(updated._id);
   res.json({
     ok: true,
-    message: `Laporan terkirim. Order ${updated.code || ''} kembali Diproses (${updated.clicks}/${target}).`.replace('  ', ' '),
+    message: `Report sent. Order ${updated.code || ''} is back to Processing (${updated.clicks}/${target}).`.replace('  ', ' '),
     order: { ...orderPayload(updated), code: updated.code, createdAt: updated.createdAt },
   });
 });
@@ -253,14 +270,17 @@ router.post('/orders', requireAuth, async (req, res) => {
   if (!link || !Order.extractCode(link)) {
     return renderPage(req, res, {
       status: 422,
-      error: 'Link invalid. Link harus memiliki code, contoh: https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi',
+      error: 'Invalid link. The link must contain a code, for example: https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi',
       link: String(req.body.link || ''),
     });
   }
+  // Batas tagihan belum lunas (USD): tolak order baru jika melebihi batas
+  const limit = await unpaidLimitOf(req.user);
+  if (limit && !limit.canOrder) return renderPage(req, res, { status: 403, error: limitError(limit), link: String(req.body.link || '') });
   // Order baru langsung masuk antrean pengiriman ke server API (src/dispatcher.js)
   const order = await Order.create({ user: req.user._id, link, ...dispatcher.queueSet() });
   publishOrder('created', order);
-  req.flash('success', 'Order berhasil dikirim. Kami akan segera memprosesnya.');
+  req.flash('success', 'Order submitted. We will process it shortly.');
   res.redirect('/dashboard');
 });
 

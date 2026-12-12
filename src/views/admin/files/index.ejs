@@ -11,16 +11,16 @@
   <form method="post" action="/admin/files" enctype="multipart/form-data" class="form" data-upload-form>
     <div class="dialog-head">
       <h2>Upload file</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
     </div>
 
     <label class="dropzone" data-dropzone>
       <input type="file" name="files" multiple required data-file-input>
       <span class="dropzone-icon">📁</span>
-      <strong>Klik untuk memilih file</strong>
-      <span class="muted small">atau seret &amp; lepas file ke sini</span>
-      <span class="muted small">Maks. <%= maxFiles %> file, masing-masing <%= maxMb >= 1024 ? (Math.round(maxMb / 102.4) / 10).toString().replace('.', ',') + ' GB' : maxMb + ' MB' %></span>
-      <span class="muted small">File besar dikirim bertahap per <%= chunkMb %> MB, dan otomatis dilanjutkan jika koneksi putus</span>
+      <strong>Click to choose files</strong>
+      <span class="muted small">or drag &amp; drop files here</span>
+      <span class="muted small">Max. <%= maxFiles %> files, each up to <%= maxMb >= 1024 ? (Math.round(maxMb / 102.4) / 10).toString().replace('.', ',') + ' GB' : maxMb + ' MB' %></span>
+      <span class="muted small">Large files are sent in <%= chunkMb %> MB chunks and resume automatically if the connection drops</span>
     </label>
 
     <ul class="file-list" data-file-list hidden></ul>
@@ -31,7 +31,7 @@
     </div>
 
     <div class="form-actions">
-      <button type="button" class="btn btn-ghost" data-close>Batal</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
       <button class="btn btn-primary" data-upload-submit>Upload</button>
     </div>
   </form>
@@ -39,7 +39,7 @@
 
 <div class="card table-card">
   <table class="table" data-table="admin-files" data-max-mb="<%= maxMb %>" data-max-files="<%= maxFiles %>">
-    <thead><tr><th>Nama file</th><th>Ukuran</th><th>Diupload oleh</th><th>Tanggal</th><th>Download</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>File name</th><th>Size</th><th>Uploaded by</th><th>Date</th><th>Download</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </div>
 <%- include('../../partials/admin-end') %>

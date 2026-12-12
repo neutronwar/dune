@@ -3,7 +3,7 @@
 //   IDR -> ORDER_PRICE (default 10000), USD -> ORDER_PRICE_USD (default 1).
 const CURRENCIES = {
   IDR: { label: 'Rupiah (IDR)', symbol: 'Rp', decimals: 0, locale: 'id-ID' },
-  USD: { label: 'Dollar (USD) · bayar USDT Binance', symbol: '$', decimals: 2, locale: 'en-US' },
+  USD: { label: 'Dollar (USD) · paid in USDT via Binance', symbol: '$', decimals: 2, locale: 'en-US' },
 };
 const CURRENCY_CODES = Object.keys(CURRENCIES);
 

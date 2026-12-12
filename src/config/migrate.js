@@ -18,7 +18,7 @@ async function migrateEmailToUsername() {
     let candidate = base;
     for (let i = 2; await col.findOne({ username: candidate }); i++) candidate = `${base}${i}`;
     await col.updateOne({ _id: u._id }, { $set: { username: candidate }, $unset: { email: '' } });
-    console.log(`  migrasi user: ${u.email || u._id} -> username "${candidate}"`);
+    console.log(`  migrating user: ${u.email || u._id} -> username "${candidate}"`);
   }
 
   await col.updateMany({ email: { $exists: true } }, { $unset: { email: '' } });
@@ -33,7 +33,7 @@ async function migrateOrderPayment() {
     { paymentStatus: { $exists: false } },
     { $set: { paymentStatus: 'unpaid', paidAt: null } }
   );
-  if (modifiedCount) console.log(`  migrasi order: ${modifiedCount} order diberi status pembayaran "unpaid"`);
+  if (modifiedCount) console.log(`  migrating orders: ${modifiedCount} orders given payment status "unpaid"`);
   return modifiedCount;
 }
 
@@ -42,7 +42,7 @@ async function migrateServerWebhook() {
   const Server = require('../models/Server');
   const servers = await Server.collection.find({ webhookToken: { $exists: false } }).project({ _id: 1 }).toArray();
   for (const s of servers) await Server.collection.updateOne({ _id: s._id }, { $set: { webhookToken: Server.newWebhookToken() } });
-  if (servers.length) console.log(`  migrasi server: ${servers.length} server diberi token webhook`);
+  if (servers.length) console.log(`  migrating servers: ${servers.length} servers given a webhook token`);
   return servers.length;
 }
 

@@ -16,7 +16,7 @@ async function run() {
   const adminUsername = User.sanitizeUsername(process.env.ADMIN_USERNAME || 'admin');
   let admin = await User.findOne({ username: adminUsername });
   if (admin) {
-    console.log(`• Admin sudah ada: ${adminUsername}`);
+    console.log(`• Admin already exists: ${adminUsername}`);
   } else {
     admin = await User.create({
       name: process.env.ADMIN_NAME || 'Administrator',
@@ -24,31 +24,31 @@ async function run() {
       password: process.env.ADMIN_PASSWORD || 'admin12345',
       role: 'admin',
     });
-    console.log(`✓ Admin dibuat: ${adminUsername}`);
+    console.log(`✓ Admin created: ${adminUsername}`);
   }
 
   const demoUsername = 'user';
   let demo = await User.findOne({ username: demoUsername });
   if (!demo) {
-    demo = await User.create({ name: 'Pengguna Demo', username: demoUsername, password: 'user12345' });
-    console.log(`✓ User demo dibuat: ${demoUsername} / user12345`);
+    demo = await User.create({ name: 'Demo User', username: demoUsername, password: 'user12345' });
+    console.log(`✓ Demo user created: ${demoUsername} / user12345`);
   }
 
   if ((await Order.countDocuments({ user: demo._id })) === 0) {
     await Order.insertMany([
-      { user: demo._id, link: 'https://example.com/produk/123', status: 'completed', clicks: 10 },
-      { user: demo._id, link: 'https://example.com/produk/456', status: 'processing', clicks: 4 },
-      { user: demo._id, link: 'https://example.com/produk/789', status: 'pending' },
+      { user: demo._id, link: 'https://example.com/product/123', status: 'completed', clicks: 10 },
+      { user: demo._id, link: 'https://example.com/product/456', status: 'processing', clicks: 4 },
+      { user: demo._id, link: 'https://example.com/product/789', status: 'pending' },
     ]);
-    console.log('✓ 3 order contoh dibuat');
+    console.log('✓ 3 sample orders created');
   }
 
-  console.log('Seed selesai.');
+  console.log('Seed finished.');
 }
 
 run()
   .catch((err) => {
-    console.error('Seed gagal:', err.message);
+    console.error('Seed failed:', err.message);
     process.exitCode = 1;
   })
   .finally(() => mongoose.disconnect());

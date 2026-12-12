@@ -93,7 +93,7 @@ async function summary() {
 }
 
 router.get('/', async (req, res) => {
-  res.render('admin/payments/index', { title: 'Pembayaran', s: await summary() });
+  res.render('admin/payments/index', { title: 'Payments', s: await summary() });
 });
 
 router.get('/api/summary', async (req, res) => res.json(await summary()));
@@ -174,18 +174,18 @@ router.get('/api/users', async (req, res) => {
 
 // Tandai semua tagihan seorang user sebagai lunas
 router.post('/users/:id/pay', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('User tidak ditemukan.');
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('User not found.');
   const user = await User.findById(req.params.id).select('name username price currency');
   const pricing = priceOf(user);
   const filter = { user: req.params.id, ...BILLABLE };
   const { modifiedCount } = await Order.updateMany(filter, {
     $set: { paymentStatus: 'paid', paidAt: new Date(), paidAmount: pricing.price, paidCurrency: pricing.currency },
   });
-  if (!modifiedCount) return res.status(409).json({ ok: false, error: 'User ini tidak punya tagihan.' });
+  if (!modifiedCount) return res.status(409).json({ ok: false, error: 'This user has no bills.' });
 
   publish('order', { type: 'bulk', order: { id: null, user: String(req.params.id) } });
   const who = user ? `${user.name} (@${user.username})` : 'user';
-  res.json({ ok: true, message: `${modifiedCount} order milik ${who} ditandai Lunas (${formatMoney(amountFor(modifiedCount, pricing), pricing.currency)}).` });
+  res.json({ ok: true, message: `${modifiedCount} order(s) of ${who} marked as Paid (${formatMoney(amountFor(modifiedCount, pricing), pricing.currency)}).` });
 });
 
 /* ------------------------------ Riwayat lunas ------------------------------ */
@@ -231,9 +231,9 @@ router.post('/orders/:id/unpay', async (req, res) => {
     { $set: { paymentStatus: 'unpaid', paidAt: null, paidAmount: null, paidCurrency: null } },
     { returnDocument: 'after' }
   );
-  if (!order) throw notFound('Order lunas tidak ditemukan.');
+  if (!order) throw notFound('Paid order not found.');
   publishOrder('updated', order);
-  res.json({ ok: true, message: `Pelunasan order ${order.code || ''} dibatalkan.`.replace('  ', ' '), order: orderPayload(order) });
+  res.json({ ok: true, message: `Payment for order ${order.code || ''} cancelled.`.replace('  ', ' '), order: orderPayload(order) });
 });
 
 /* ------------------------- Verifikasi bukti bayar ------------------------- */
@@ -280,11 +280,11 @@ router.get('/api/verifications', async (req, res) => {
 
 // Tampilkan foto bukti bayar (hanya admin). File sudah dipastikan gambar saat upload.
 router.get('/proofs/:id', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Bukti bayar tidak ditemukan.');
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Payment proof not found.');
   const payment = await Payment.findById(req.params.id).select('proof');
-  if (!payment?.proof?.storedName) throw notFound('Bukti bayar tidak ditemukan.');
+  if (!payment?.proof?.storedName) throw notFound('Payment proof not found.');
   const file = proofPath(payment.proof.storedName);
-  try { await fs.promises.access(file); } catch { throw notFound('File bukti bayar tidak ada di server.'); }
+  try { await fs.promises.access(file); } catch { throw notFound('Payment proof file is missing on the server.'); }
   res.set({
     'Content-Type': payment.proof.mimetype,
     'X-Content-Type-Options': 'nosniff',
@@ -296,7 +296,7 @@ router.get('/proofs/:id', async (req, res) => {
 });
 
 async function review(req, res, approve) {
-  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Bukti bayar tidak ditemukan.');
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Payment proof not found.');
   const note = String(req.body.note || '').trim().slice(0, 300);
   // Hanya bukti yang masih pending yang bisa diproses (aman dari klik ganda / dua admin)
   const payment = await Payment.findOneAndUpdate(
@@ -306,9 +306,9 @@ async function review(req, res, approve) {
   ).populate('user', 'name username');
   if (!payment) {
     const exists = await Payment.findById(req.params.id).select('gateway');
-    if (!exists) throw notFound('Bukti bayar tidak ditemukan.');
-    if (exists.gateway === 'duitku') return res.status(409).json({ ok: false, error: 'Pembayaran QRIS diverifikasi otomatis oleh Duitku. Gunakan tombol Cek status.' });
-    return res.status(409).json({ ok: false, error: 'Bukti bayar ini sudah diproses.' });
+    if (!exists) throw notFound('Payment proof not found.');
+    if (exists.gateway === 'duitku') return res.status(409).json({ ok: false, error: 'QRIS payments are verified automatically by Duitku. Use the Check status button.' });
+    return res.status(409).json({ ok: false, error: 'This payment proof has already been processed.' });
   }
 
   const orderFilter = { payment: payment._id, paymentStatus: 'pending' };
@@ -320,24 +320,24 @@ async function review(req, res, approve) {
   publish('payment', { type: 'updated', id: String(payment._id) });
   const who = payment.user?.name ? `${payment.user.name} (@${payment.user.username})` : 'user';
   const message = approve
-    ? `Pembayaran ${formatMoney(payment.amount, payment.currency)} dari ${who} disetujui: ${modifiedCount} order Lunas.`
-    : `Bukti bayar dari ${who} ditolak: ${modifiedCount} order kembali Belum bayar.`;
+    ? `Payment of ${formatMoney(payment.amount, payment.currency)} from ${who} approved: ${modifiedCount} order(s) Paid.`
+    : `Payment proof from ${who} rejected: ${modifiedCount} order(s) back to Unpaid.`;
   res.json({ ok: true, message, payment: paymentRow(payment) });
 }
 
 // Cek status pembayaran QRIS ke Duitku sekarang
 router.post('/:id/check', async (req, res) => {
-  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Pembayaran tidak ditemukan.');
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Payment not found.');
   const found = await Payment.findOne({ _id: req.params.id, gateway: 'duitku' }).select('status');
-  if (!found) throw notFound('Pembayaran QRIS tidak ditemukan.');
-  if (found.status !== 'pending') return res.json({ ok: true, message: 'Pembayaran ini sudah selesai diproses.' });
-  if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Duitku tidak aktif (DUITKU_MERCHANT_CODE / DUITKU_API_KEY kosong).' });
+  if (!found) throw notFound('QRIS payment not found.');
+  if (found.status !== 'pending') return res.json({ ok: true, message: 'This payment has already been processed.' });
+  if (payConfig.gateway !== 'duitku') return res.status(409).json({ ok: false, error: 'Duitku is not active (DUITKU_MERCHANT_CODE / DUITKU_API_KEY is empty).' });
   const p = await qris.syncPayment(found._id, { force: true });
   const message = {
-    approved: `Sudah dibayar: ${formatMoney(p.amount, p.currency)} — order ditandai Lunas.`,
-    expired: 'QR kedaluwarsa / gagal. Order kembali Belum bayar.',
-    pending: 'Belum dibayar (status Duitku: menunggu pembayaran).',
-  }[p?.status] || 'Status diperbarui.';
+    approved: `Paid: ${formatMoney(p.amount, p.currency)} — orders marked as Paid.`,
+    expired: 'QR expired / failed. Orders are back to Unpaid.',
+    pending: 'Not paid yet (Duitku status: awaiting payment).',
+  }[p?.status] || 'Status updated.';
   res.json({ ok: true, message });
 });
 

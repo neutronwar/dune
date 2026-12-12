@@ -1,8 +1,8 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <a href="/admin/users" class="back">← Kembali ke users</a>
-    <h1><%= isNew ? 'Tambah user' : 'Edit user' %></h1>
+    <a href="/admin/users" class="back">← Back to users</a>
+    <h1><%= isNew ? 'Add user' : 'Edit user' %></h1>
   </div>
 </div>
 
@@ -10,12 +10,12 @@
   <form method="post" action="<%= isNew ? '/admin/users' : '/admin/users/' + user._id %>" class="form">
     <% if (!isNew) { %><input type="hidden" name="_method" value="PUT"><% } %>
     <div class="form-row">
-      <label>Nama
+      <label>Name
         <input type="text" name="name" value="<%= user.name || '' %>" required minlength="2">
       </label>
       <label>Username
         <input type="text" name="username" value="<%= user.username || '' %>" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" data-username>
-        <small class="muted field-hint">Huruf kecil &amp; angka saja; spasi/simbol otomatis dihapus.</small>
+        <small class="muted field-hint">Lowercase letters &amp; numbers only; spaces/symbols are removed automatically.</small>
       </label>
     </div>
     <div class="form-row">
@@ -25,32 +25,32 @@
           <option value="admin" <%= user.role === 'admin' ? 'selected' : '' %>>Admin</option>
         </select>
       </label>
-      <label><%= isNew ? 'Password' : 'Password baru' %>
+      <label><%= isNew ? 'Password' : 'New password' %>
         <input type="password" name="password" minlength="6" <%= isNew ? 'required' : '' %> autocomplete="new-password"
-               placeholder="<%= isNew ? 'Minimal 6 karakter' : 'Kosongkan jika tidak diganti' %>">
+               placeholder="<%= isNew ? 'At least 6 characters' : 'Leave blank to keep current' %>">
       </label>
     </div>
     <div class="form-row">
-      <label>Mata uang tagihan
+      <label>Billing currency
         <select name="currency" data-currency-select>
           <% CURRENCY_CODES.forEach((c) => { %>
           <option value="<%= c %>" data-default="<%= formatMoney(DEFAULT_PRICE[c], c) %>" <%= (user.currency || 'IDR') === c ? 'selected' : '' %>><%= CURRENCIES[c].label %></option>
           <% }) %>
         </select>
-        <small class="muted field-hint">USD dibayar dengan USDT lewat Binance + upload bukti bayar; QRIS Duitku hanya untuk Rupiah.</small>
+        <small class="muted field-hint">USD is paid with USDT via Binance + payment proof upload; Duitku QRIS is for Rupiah only.</small>
       </label>
-      <label>Harga per order
+      <label>Price per order
         <input type="text" name="price" inputmode="decimal" maxlength="15" value="<%= typeof user.price === 'number' ? user.price : '' %>"
                placeholder="Default <%= formatMoney(DEFAULT_PRICE[user.currency || 'IDR'], user.currency || 'IDR') %>" data-price-input>
-        <small class="muted field-hint">Kosongkan untuk memakai harga default. USD boleh desimal, mis. 0.75.</small>
+        <small class="muted field-hint">Leave blank to use the default price. USD may have decimals, e.g. 0.75.</small>
       </label>
     </div>
     <label class="check">
-      <input type="checkbox" name="isActive" <%= user.isActive ? 'checked' : '' %>> Akun aktif
+      <input type="checkbox" name="isActive" <%= user.isActive ? 'checked' : '' %>> Active account
     </label>
     <div class="form-actions">
-      <a href="/admin/users" class="btn btn-ghost">Batal</a>
-      <button class="btn btn-primary"><%= isNew ? 'Simpan user' : 'Simpan perubahan' %></button>
+      <a href="/admin/users" class="btn btn-ghost">Cancel</a>
+      <button class="btn btn-primary"><%= isNew ? 'Save user' : 'Save changes' %></button>
     </div>
   </form>
 </div>

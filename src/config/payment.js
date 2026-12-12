@@ -40,6 +40,12 @@ const config = {
     network: env('PAYMENT_USDT_NETWORK', 'TRC20') || 'TRC20',
   },
   proofMaxMb: Math.min(20, Math.max(1, parseInt(process.env.PROOF_MAX_MB, 10) || 5)),
+  // Batas tagihan belum lunas per mata uang (0 = tanpa batas). User USD tidak bisa order lagi jika
+  // tagihan belum lunas (Unpaid + bukti bayar menunggu verifikasi) + harga order baru melebihi batas ini.
+  unpaidLimit: {
+    IDR: 0,
+    USD: Math.max(0, Number.parseFloat(env('ORDER_UNPAID_LIMIT_USD', '10'))) || 0,
+  },
 };
 
 // Cara bayar untuk mata uang tertentu: { gateway, method, account, name }

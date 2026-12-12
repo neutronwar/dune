@@ -38,10 +38,10 @@ const row = (s, req) => ({
 });
 
 async function findServer(id, { withKey = false } = {}) {
-  if (!mongoose.isValidObjectId(id)) throw notFound('Server tidak ditemukan.');
+  if (!mongoose.isValidObjectId(id)) throw notFound('Server not found.');
   const q = Server.findById(id);
   const server = await (withKey ? q.select('+apiKey') : q);
-  if (!server) throw notFound('Server tidak ditemukan.');
+  if (!server) throw notFound('Server not found.');
   return server;
 }
 
@@ -54,12 +54,12 @@ function parseForm(body, { isNew }) {
   };
   const apiKey = String(body.apiKey || '').trim();
   let error = null;
-  if (data.name.length < 2) error = 'Nama server minimal 2 karakter.';
-  else if (!data.appId) error = 'App ID wajib diisi, mis. dune-798e34 (sama dengan "appId" yang dikirim server di webhook).';
-  else if (!Server.APP_ID_RE.test(data.appId)) error = 'App ID hanya boleh huruf, angka, titik, titik dua, garis bawah, dan strip (2–100 karakter), mis. dune-798e34.';
-  else if (!data.apiUrl) error = 'URL API tidak valid. Contoh: http://1.2.3.4:8000';
-  else if (isNew && !apiKey) error = 'API key wajib diisi.';
-  else if (apiKey.length > 500) error = 'API key terlalu panjang.';
+  if (data.name.length < 2) error = 'Server name must be at least 2 characters.';
+  else if (!data.appId) error = 'App ID is required, e.g. dune-798e34 (same as the "appId" the server sends in the webhook).';
+  else if (!Server.APP_ID_RE.test(data.appId)) error = 'App ID may only contain letters, numbers, dots, colons, underscores and dashes (2–100 characters), e.g. dune-798e34.';
+  else if (!data.apiUrl) error = 'Invalid API URL. Example: http://1.2.3.4:8000';
+  else if (isNew && !apiKey) error = 'API key is required.';
+  else if (apiKey.length > 500) error = 'API key is too long.';
   if (apiKey) data.apiKey = apiKey;
   return { data, error };
 }
@@ -83,9 +83,9 @@ async function check(server) {
 async function testMessage(server) {
   try {
     const { latencyMs } = await serverApi.status(server);
-    return { tested: true, message: `terhubung (${latencyMs} ms)` };
+    return { tested: true, message: `connected (${latencyMs} ms)` };
   } catch (err) {
-    return { tested: false, message: `tapi belum bisa terhubung: ${err.message}` };
+    return { tested: false, message: `but could not connect yet: ${err.message}` };
   }
 }
 
@@ -113,7 +113,7 @@ router.get('/api/list', async (req, res) => {
 // App ID harus unik antar server
 async function appIdTaken(appId, exceptId = null) {
   const other = await Server.findOne({ appId, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).select('name');
-  return other ? `App ID "${appId}" sudah dipakai server ${other.name}.` : null;
+  return other ? `App ID "${appId}" is already used by server ${other.name}.` : null;
 }
 
 router.post('/', async (req, res) => {
@@ -124,7 +124,7 @@ router.post('/', async (req, res) => {
   const server = await Server.create({ ...data, createdBy: req.user._id });
   const t = await testMessage(server);
   dispatcher.kick();
-  res.json({ ok: true, tested: t.tested, message: `Server ${server.name} ditambahkan, ${t.message}`, server: row(server, req) });
+  res.json({ ok: true, tested: t.tested, message: `Server ${server.name} added, ${t.message}`, server: row(server, req) });
 });
 
 router.put('/:id', async (req, res) => {
@@ -137,13 +137,13 @@ router.put('/:id', async (req, res) => {
   await server.save();
   const t = await testMessage(server);
   dispatcher.kick();
-  res.json({ ok: true, tested: t.tested, message: `Server ${server.name} diperbarui, ${t.message}`, server: row(server, req) });
+  res.json({ ok: true, tested: t.tested, message: `Server ${server.name} updated, ${t.message}`, server: row(server, req) });
 });
 
 router.delete('/:id', async (req, res) => {
   const server = await findServer(req.params.id);
   await Promise.all([server.deleteOne(), WebhookEvent.deleteMany({ server: server._id })]);
-  res.json({ ok: true, message: `Server ${server.name} dihapus.` });
+  res.json({ ok: true, message: `Server ${server.name} deleted.` });
 });
 
 /* -------------------------------- Detail -------------------------------- */

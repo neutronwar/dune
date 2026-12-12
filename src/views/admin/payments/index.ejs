@@ -1,89 +1,89 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <h1>Pembayaran <span class="live" data-live>Live</span></h1>
-    <p class="muted">Harga default per order <strong><%= formatMoney(s.defaultPrice.IDR, 'IDR') %></strong> (IDR) · <strong><%= formatMoney(s.defaultPrice.USD, 'USD') %></strong> (USD) · harga &amp; mata uang bisa diatur per user di menu <a href="/admin/users">Users</a> · tagihan = order belum dibayar × harga user</p>
-    <p class="muted small">Metode pembayaran: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · order otomatis Lunas setelah QR dibayar<% } %></p>
+    <h1>Payments <span class="live" data-live>Live</span></h1>
+    <p class="muted">Default price per order <strong><%= formatMoney(s.defaultPrice.IDR, 'IDR') %></strong> (IDR) · <strong><%= formatMoney(s.defaultPrice.USD, 'USD') %></strong> (USD) · price &amp; currency can be set per user in the <a href="/admin/users">Users</a> menu · bill = unpaid orders × user price</p>
+    <p class="muted small">Payment method: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · orders become Paid automatically once the QR is paid<% } %></p>
   </div>
 </div>
 
 <section class="stats">
-  <a class="stat stat-link stat-wait" href="#verifikasi" data-pay-tab-link="verify">
-    <span class="stat-label">Menunggu verifikasi</span>
+  <a class="stat stat-link stat-wait" href="#verify" data-pay-tab-link="verify">
+    <span class="stat-label">Awaiting verification</span>
     <span class="stat-value stat-money" data-pay-stat="pendingTotal" data-money><%= formatTotals(s.pendingTotal) %></span>
-    <span class="stat-sub"><span data-pay-stat="pendingProofs"><%= s.pendingProofs %></span> bukti · <span data-pay-stat="pendingOrders"><%= s.pendingOrders %></span> order<% if (s.gateway === 'duitku') { %> · <span data-pay-stat="qrisAwaiting"><%= s.qrisAwaiting %></span> QR belum dibayar<% } %></span>
+    <span class="stat-sub"><span data-pay-stat="pendingProofs"><%= s.pendingProofs %></span> proofs · <span data-pay-stat="pendingOrders"><%= s.pendingOrders %></span> orders<% if (s.gateway === 'duitku') { %> · <span data-pay-stat="qrisAwaiting"><%= s.qrisAwaiting %></span> unpaid QR<% } %></span>
   </a>
   <div class="stat stat-due">
-    <span class="stat-label">Belum dibayar</span>
+    <span class="stat-label">Unpaid</span>
     <span class="stat-value stat-money" data-pay-stat="unpaidTotal" data-money><%= formatTotals(s.unpaidTotal) %></span>
-    <span class="stat-sub"><span data-pay-stat="unpaidCount"><%= s.unpaidCount %></span> order · <span data-pay-stat="unpaidUsers"><%= s.unpaidUsers %></span> user</span>
+    <span class="stat-sub"><span data-pay-stat="unpaidCount"><%= s.unpaidCount %></span> orders · <span data-pay-stat="unpaidUsers"><%= s.unpaidUsers %></span> users</span>
   </div>
   <div class="stat stat-paid">
-    <span class="stat-label">Total lunas</span>
+    <span class="stat-label">Total paid</span>
     <span class="stat-value stat-money" data-pay-stat="paidTotal" data-money><%= formatTotals(s.paidTotal) %></span>
-    <span class="stat-sub"><span data-pay-stat="paidCount"><%= s.paidCount %></span> order</span>
+    <span class="stat-sub"><span data-pay-stat="paidCount"><%= s.paidCount %></span> orders</span>
   </div>
   <div class="stat">
-    <span class="stat-label">Lunas hari ini</span>
+    <span class="stat-label">Paid today</span>
     <span class="stat-value stat-money" data-pay-stat="paidTodayTotal" data-money><%= formatTotals(s.paidTodayTotal) %></span>
-    <span class="stat-sub"><span data-pay-stat="paidTodayCount"><%= s.paidTodayCount %></span> order</span>
+    <span class="stat-sub"><span data-pay-stat="paidTodayCount"><%= s.paidTodayCount %></span> orders</span>
   </div>
 </section>
 
 <nav class="tabs">
-  <a href="#verifikasi" data-pay-tab="verify" class="active">Verifikasi <span class="tab-count" data-pay-stat="pendingProofs" data-hide-zero><%= s.pendingProofs %></span></a>
-  <a href="#tagihan" data-pay-tab="bills">Tagihan per user</a>
-  <a href="#riwayat" data-pay-tab="history">Riwayat lunas</a>
+  <a href="#verify" data-pay-tab="verify" class="active">Verification <span class="tab-count" data-pay-stat="pendingProofs" data-hide-zero><%= s.pendingProofs %></span></a>
+  <a href="#bills" data-pay-tab="bills">Bills per user</a>
+  <a href="#history" data-pay-tab="history">Payment history</a>
 </nav>
 
 <section class="card table-card" data-pay-panel="verify">
   <div class="card-head">
-    <h2>Bukti bayar &amp; QRIS</h2>
-    <select data-verify-status aria-label="Filter status pembayaran" class="select-sm">
-      <option value="pending" selected>Menunggu verifikasi (manual)</option>
-      <option value="awaiting">QRIS belum dibayar</option>
-      <option value="approved">Disetujui / Lunas</option>
-      <option value="rejected">Ditolak</option>
-      <option value="expired">QRIS kedaluwarsa</option>
-      <option value="cancelled">QRIS dibatalkan</option>
-      <option value="">Semua</option>
+    <h2>Payment proofs &amp; QRIS</h2>
+    <select data-verify-status aria-label="Filter payment status" class="select-sm">
+      <option value="pending" selected>Awaiting verification (manual)</option>
+      <option value="awaiting">Unpaid QRIS</option>
+      <option value="approved">Approved / Paid</option>
+      <option value="rejected">Rejected</option>
+      <option value="expired">Expired QRIS</option>
+      <option value="cancelled">Cancelled QRIS</option>
+      <option value="">All</option>
     </select>
   </div>
   <table class="table" data-table="admin-pay-verify">
-    <thead><tr><th>Dikirim</th><th>User</th><th>Tagihan</th><th>Bukti / QRIS</th><th>Status</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>Submitted</th><th>User</th><th>Bill</th><th>Proof / QRIS</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </section>
 
 <dialog id="proof-dialog" class="dialog dialog-wide">
   <div class="dialog-body">
     <div class="dialog-head">
-      <h2>Bukti bayar</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+      <h2>Payment proof</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
     </div>
     <div class="proof-info" data-proof-info></div>
-    <a data-proof-full target="_blank" rel="noopener"><img class="proof-full" data-proof-img alt="Bukti bayar"></a>
+    <a data-proof-full target="_blank" rel="noopener"><img class="proof-full" data-proof-img alt="Payment proof"></a>
     <div class="form-actions" data-proof-actions>
-      <button type="button" class="btn btn-ghost" data-close>Tutup</button>
-      <button type="button" class="btn btn-danger" data-proof-reject>Tolak</button>
-      <button type="button" class="btn btn-primary" data-proof-approve>✓ Setujui</button>
+      <button type="button" class="btn btn-ghost" data-close>Close</button>
+      <button type="button" class="btn btn-danger" data-proof-reject>Reject</button>
+      <button type="button" class="btn btn-primary" data-proof-approve>✓ Approve</button>
     </div>
   </div>
 </dialog>
 
 <section class="card table-card" data-pay-panel="bills" hidden>
   <div class="card-head">
-    <h2>Tagihan per user</h2>
-    <label class="check"><input type="checkbox" data-show-all> Tampilkan juga user tanpa tagihan</label>
+    <h2>Bills per user</h2>
+    <label class="check"><input type="checkbox" data-show-all> Also show users without bills</label>
   </div>
   <table class="table" data-table="admin-pay-users">
-    <thead><tr><th>User</th><th>Belum dibayar</th><th>Tagihan</th><th>Sudah lunas</th><th>Order terakhir</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>User</th><th>Unpaid</th><th>Bill</th><th>Paid</th><th>Last order</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </section>
 
 <section class="card table-card" data-pay-panel="history" hidden>
-  <div class="card-head"><h2>Riwayat lunas</h2></div>
+  <div class="card-head"><h2>Payment history</h2></div>
   <table class="table" data-table="admin-pay-history">
-    <thead><tr><th>Dibayar</th><th>User</th><th>Code</th><th>Status order</th><th>Nominal</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>Paid at</th><th>User</th><th>Code</th><th>Order status</th><th>Amount</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </section>
 <%- include('../../partials/admin-end') %>

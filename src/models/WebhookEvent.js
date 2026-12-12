@@ -11,11 +11,11 @@ const mongoose = require('mongoose');
 const RESULTS = ['counted', 'duplicate', 'no_order', 'order_done', 'failed', 'ignored'];
 const KEEP_DAYS = 30;
 const RESULT_LABEL = {
-  counted: '+1 dihitung',
-  no_order: 'Order tidak ada',
-  order_done: 'Order sudah selesai',
-  failed: 'Game gagal',
-  ignored: 'Diabaikan',
+  counted: '+1 counted',
+  no_order: 'No order',
+  order_done: 'Order already done',
+  failed: 'Game failed',
+  ignored: 'Ignored',
 };
 
 const webhookEventSchema = new mongoose.Schema(

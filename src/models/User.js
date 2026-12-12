@@ -45,8 +45,8 @@ User.sanitizeUsername = sanitizeUsername;
 
 // Validasi username yang sudah dibersihkan; return pesan error atau null
 User.usernameError = (username) => {
-  if (username.length < 3) return 'Username minimal 3 karakter (huruf kecil/angka).';
-  if (username.length > 30) return 'Username maksimal 30 karakter.';
+  if (username.length < 3) return 'Username must be at least 3 characters (lowercase letters/numbers).';
+  if (username.length > 30) return 'Username must be at most 30 characters.';
   return null;
 };
 

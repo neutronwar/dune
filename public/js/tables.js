@@ -4,8 +4,8 @@
 
   /* ------------------------------ Utilitas ------------------------------ */
 
-  const STATUS_LABEL = { pending: 'Menunggu', processing: 'Diproses', completed: 'Selesai', cancelled: 'Dibatalkan' };
-  const PAYMENT_LABEL = { unpaid: 'Belum bayar', pending: 'Menunggu pembayaran', paid: 'Lunas' };
+  const STATUS_LABEL = { pending: 'Pending', processing: 'Processing', completed: 'Completed', cancelled: 'Cancelled' };
+  const PAYMENT_LABEL = { unpaid: 'Unpaid', pending: 'Awaiting payment', paid: 'Paid' };
   // Format uang per mata uang (IDR tanpa desimal, USD 2 desimal)
   const CURRENCY = { IDR: { symbol: 'Rp', decimals: 0, locale: 'id-ID' }, USD: { symbol: '$', decimals: 2, locale: 'en-US' } };
   const money = (n, cur = 'IDR') => {
@@ -20,20 +20,20 @@
   const rupiah = (n) => money(n, 'IDR');
 
   const LANG = {
-    emptyTable: 'Belum ada data',
-    entries: { _: 'data', 1: 'data' },
-    info: 'Menampilkan _START_–_END_ dari _TOTAL_ _ENTRIES-TOTAL_',
-    infoEmpty: 'Menampilkan 0 dari 0 _ENTRIES-TOTAL_',
-    infoFiltered: '(disaring dari _MAX_ _ENTRIES-MAX_)',
-    lengthLabels: { '-1': 'Semua' },
-    lengthMenu: 'Tampilkan _MENU_ per halaman',
-    loadingRecords: 'Memuat…',
-    processing: 'Memuat…',
+    emptyTable: 'No data yet',
+    entries: { _: 'entries', 1: 'entry' },
+    info: 'Showing _START_–_END_ of _TOTAL_ _ENTRIES-TOTAL_',
+    infoEmpty: 'Showing 0 of 0 _ENTRIES-TOTAL_',
+    infoFiltered: '(filtered from _MAX_ _ENTRIES-MAX_)',
+    lengthLabels: { '-1': 'All' },
+    lengthMenu: 'Show _MENU_ per page',
+    loadingRecords: 'Loading…',
+    processing: 'Loading…',
     search: '',
-    searchPlaceholder: 'Cari…',
+    searchPlaceholder: 'Search…',
     thousands: '.',
     decimal: ',',
-    zeroRecords: 'Tidak ada data yang cocok',
+    zeroRecords: 'No matching data',
   };
 
   const esc = (s) =>
@@ -62,10 +62,10 @@
       headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
       body: body ? new URLSearchParams(body) : undefined,
     });
-    if (res.status === 401) { window.location.href = '/login'; throw new Error('Sesi berakhir.'); }
+    if (res.status === 401) { window.location.href = '/login'; throw new Error('Session expired.'); }
     let data = {};
     try { data = await res.json(); } catch { /* bukan JSON */ }
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Terjadi kesalahan.'), { status: res.status, data });
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
     return data;
   }
 
@@ -76,7 +76,7 @@
     progress: (o) => {
       const t = o.target || 10;
       const c = Math.min(o.clicks || 0, t);
-      return `<span class="progress ${c >= t ? 'done' : ''}" data-progress title="Klik Go to link: ${c} dari ${t}">
+      return `<span class="progress ${c >= t ? 'done' : ''}" data-progress title="Go to link clicks: ${c} of ${t}">
         <span class="progress-text">${c}/${t}</span>
         <span class="progress-bar"><span style="width:${Math.round((c / t) * 100)}%"></span></span></span>`;
     },
@@ -85,20 +85,20 @@
     go: (l, clickUrl) =>
       `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-go" data-click-url="${esc(clickUrl)}">Go to link ↗</a>`,
     statusSelect: (o) =>
-      `<select class="status-select status-${esc(o.status)}" data-status-select aria-label="Ubah status">${Object.entries(STATUS_LABEL)
+      `<select class="status-select status-${esc(o.status)}" data-status-select aria-label="Change status">${Object.entries(STATUS_LABEL)
         .map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`)
         .join('')}</select>`,
     stack: (top, bottom) => `<div class="cell-stack">${top}<br><small class="muted">${bottom}</small></div>`,
     payBadge: (p) => `<span class="badge pay-${esc(p || 'unpaid')}">${esc(PAYMENT_LABEL[p] || PAYMENT_LABEL.unpaid)}</span>`,
     paymentSelect: (o) => {
       const p = o.paymentStatus || 'unpaid';
-      return `<select class="status-select pay-${esc(p)}" data-payment-select aria-label="Ubah status pembayaran">${Object.entries(PAYMENT_LABEL)
+      return `<select class="status-select pay-${esc(p)}" data-payment-select aria-label="Change payment status">${Object.entries(PAYMENT_LABEL)
         .map(([k, v]) => `<option value="${k}"${k === p ? ' selected' : ''}>${v}</option>`)
         .join('')}</select>`;
     },
     // Tanda laporan kurang (tampil selama order belum Selesai lagi)
     reportChip: (o) => (o.report && o.status !== 'completed'
-      ? `<span class="report-chip" title="${esc(o.report.note || 'Dilaporkan kurang oleh user')}">⚠ Lapor kurang ${Number(o.report.short) || ''}${o.report.note ? ` · ${esc(o.report.note.length > 40 ? `${o.report.note.slice(0, 40)}…` : o.report.note)}` : ''}</span>`
+      ? `<span class="report-chip" title="${esc(o.report.note || 'Reported short by user')}">⚠ Reported short ${Number(o.report.short) || ''}${o.report.note ? ` · ${esc(o.report.note.length > 40 ? `${o.report.note.slice(0, 40)}…` : o.report.note)}` : ''}</span>`
       : ''),
     roleBadge: (r) => `<span class="badge badge-${esc(r)}">${esc(r)}</span>`,
     // Status pengiriman ke server API (menu Server)
@@ -106,14 +106,14 @@
       const d = o.dispatch;
       if (!d) return '';
       if (d.status === 'sent') {
-        return `<span class="dispatch-chip is-sent" title="Diproses server ${esc(d.server || '')}${d.sentAt ? ` sejak ${esc(fmtDateTime(d.sentAt))}` : ''}${d.resend ? ' · Kirim ulang diminta: job baru dikirim setelah job ini selesai' : ''}">🖥 ${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}${d.resend ? ' · ↻ antre' : ''}</span>`;
+        return `<span class="dispatch-chip is-sent" title="Processed by server ${esc(d.server || '')}${d.sentAt ? ` since ${esc(fmtDateTime(d.sentAt))}` : ''}${d.resend ? ' · Resend requested: a new job will be sent after this job finishes' : ''}">🖥 ${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}${d.resend ? ' · ↻ queued' : ''}</span>`;
       }
-      if (d.status === 'done') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Job selesai, order belum mencapai target')}">⏹ Job selesai${d.server ? ` di ${esc(d.server)}` : ''}</span>`;
-      if (d.status === 'stalled') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Pengiriman ulang dihentikan')}">⚠ Macet di server</span>`;
-      if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Mengirim ke ${esc(d.server || 'server')}…</span>`;
-      const fail = d.attempts ? ` · gagal ${d.attempts}×` : '';
-      if (d.assignedServer) return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || `Order ini hanya dikirim ke ${d.assignedServer}: menunggu server itu kosong`)}">⏳ Menunggu ${esc(d.assignedServer)}${fail}</span>`;
-      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Menunggu server yang sedang kosong')}">⏳ Antre server${fail}</span>`;
+      if (d.status === 'done') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Job finished, order has not reached its target')}">⏹ Job finished${d.server ? ` on ${esc(d.server)}` : ''}</span>`;
+      if (d.status === 'stalled') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Resending stopped')}">⚠ Stuck on server</span>`;
+      if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Sending to ${esc(d.server || 'server')}…</span>`;
+      const fail = d.attempts ? ` · failed ${d.attempts}×` : '';
+      if (d.assignedServer) return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || `This order is only sent to ${d.assignedServer}: waiting for that server to be free`)}">⏳ Waiting for ${esc(d.assignedServer)}${fail}</span>`;
+      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Waiting for a free server')}">⏳ Queued for server${fail}</span>`;
     },
   };
 
@@ -201,7 +201,7 @@
     const setState = (state) =>
       document.querySelectorAll('[data-live]').forEach((el) => {
         el.dataset.state = state;
-        el.title = state === 'on' ? 'Terhubung: data diperbarui otomatis' : 'Menyambungkan ulang…';
+        el.title = state === 'on' ? 'Connected: data updates automatically' : 'Reconnecting…';
       });
     let wasDown = false;
     const es = new EventSource('/events');
@@ -234,14 +234,14 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[0, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari code, link, nama, atau username…' },
+      language: { ...LANG, searchPlaceholder: 'Search code, link, name, or username…' },
       search: { search: new URLSearchParams(window.location.search).get('q') || '' }, // mis. dari menu Pembayaran
       ajax: serverAjax('/admin/api/orders', () => ({ status })),
       columns: [
         { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
         {
           data: 'user', orderable: false,
-          render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(dihapus)</span>'),
+          render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(deleted)</span>'),
         },
         {
           data: 'link', name: 'clicks',
@@ -256,9 +256,10 @@
             const active = ['pending', 'processing'].includes(o.status);
             const canSend = active && (!o.dispatch || ['sent', 'done', 'stalled'].includes(o.dispatch.status) && !o.dispatch.resend);
             const send = canSend
-              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? `Kirim lagi ke ${esc(o.dispatch.assignedServer || o.dispatch.server)} (order tidak dipindah ke server lain)` : 'Kirim order ini ke server yang sedang kosong'}">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
+              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? `Send again to ${esc(o.dispatch.assignedServer || o.dispatch.server)} (the order is not moved to another server)` : 'Send this order to a free server'}">${o.dispatch ? 'Resend' : 'Send to server'}</button>`
               : '';
-            return `${send}<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Hapus</button>`;
+            const owner = `<button type="button" class="btn btn-sm btn-ghost" data-owner-order="${esc(o.id)}"${o.paymentStatus === 'pending' ? ' title="Payment in progress: approve, reject, or cancel it first"' : ' title="Move this order to another user"'}>Owner</button>`;
+            return `${send}${owner}<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Delete</button>`;
           },
         },
       ],
@@ -333,8 +334,8 @@
     ordersTable.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-dispatch-order]');
       if (!btn) return;
-      if (btn.textContent === 'Kirim ulang'
-        && !(await confirmUI({ title: 'Kirim ulang order?', message: 'Order ini sudah dikirim ke server. Kirim ulang akan mengirimnya lagi ke server yang sama setelah server itu kosong (tidak dipindah ke server lain).', okText: 'Kirim ulang' }))) return;
+      if (btn.textContent === 'Resend'
+        && !(await confirmUI({ title: 'Resend order?', message: 'This order has already been sent to a server. Resending sends it again to the same server once it is free (it is not moved to another server).', okText: 'Resend' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/orders/${btn.dataset.dispatchOrder}/dispatch`)).message);
@@ -342,10 +343,46 @@
       } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
     });
 
+    // Ganti pemilik order (A -> B)
+    const ownerDialog = document.getElementById('owner-dialog');
+    const ownerForm = ownerDialog?.querySelector('[data-owner-form]');
+    ordersTable.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-owner-order]');
+      if (!btn || !ownerForm) return;
+      const o = dt.row(`#row-${btn.dataset.ownerOrder}`).data();
+      if (!o) return;
+      ownerForm.dataset.id = o.id;
+      ownerForm.querySelector('[data-owner-form-error]').hidden = true;
+      ownerForm.querySelector('[data-owner-info]').textContent =
+        `Order ${o.code || shortLink(o.link, 40)} · current owner: ${o.user ? `${o.user.name} (@${o.user.username})` : '(deleted user)'} · ${PAYMENT_LABEL[o.paymentStatus] || PAYMENT_LABEL.unpaid}`;
+      const sel = ownerForm.elements.user;
+      [...sel.options].forEach((opt) => { opt.disabled = Boolean(o.user && opt.value === o.user.id); });
+      sel.value = '';
+      ownerDialog.showModal();
+    });
+    ownerForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = ownerForm.querySelector('[data-owner-form-error]');
+      const btn = ownerForm.querySelector('[data-owner-submit]');
+      err.hidden = true;
+      if (!ownerForm.elements.user.value) { err.textContent = 'Select the new owner.'; err.hidden = false; return; }
+      btn.disabled = true;
+      try {
+        toast((await api('PATCH', `/admin/orders/${ownerForm.dataset.id}/owner`, { user: ownerForm.elements.user.value })).message);
+        ownerDialog.close();
+        reload();
+      } catch (er) {
+        err.textContent = er.message;
+        err.hidden = false;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     ordersTable.addEventListener('click', async (e) => {
       const del = e.target.closest('[data-delete-order]');
       if (!del) return;
-      if (!(await confirmUI({ title: 'Hapus order?', message: 'Order ini akan dihapus permanen dan tidak bisa dikembalikan.', tone: 'danger', okText: 'Hapus' }))) return;
+      if (!(await confirmUI({ title: 'Delete order?', message: 'This order will be permanently deleted and cannot be restored.', tone: 'danger', okText: 'Delete' }))) return;
       try {
         toast((await api('DELETE', `/admin/orders/${del.dataset.deleteOrder}`)).message);
         reload();
@@ -359,7 +396,7 @@
       try {
         const res = await api('POST', a.dataset.clickUrl);
         applyOrder(res.order, { bump: res.counted });
-        if (res.counted && res.order.status === 'completed') toast('Order mencapai target dan otomatis dinyatakan Selesai.');
+        if (res.counted && res.order.status === 'completed') toast('The order reached its target and was marked Completed automatically.');
       } catch (err) { toast(err.message, 'error'); }
     };
     ordersTable.addEventListener('click', onGo);
@@ -381,11 +418,11 @@
     let result = whTable.dataset.result || '';
     const totalEl = document.querySelector('[data-total]');
     const RESULT = {
-      counted: ['+1 dihitung', 'badge-ok'],
-      no_order: ['Order tidak ada', 'badge-danger'],
-      order_done: ['Order sudah selesai', 'badge-off'],
-      failed: ['Game gagal', 'badge-danger'],
-      ignored: ['Diabaikan', 'badge-off'],
+      counted: ['+1 counted', 'badge-ok'],
+      no_order: ['No order', 'badge-danger'],
+      order_done: ['Order already done', 'badge-off'],
+      failed: ['Game failed', 'badge-danger'],
+      ignored: ['Ignored', 'badge-off'],
     };
     const resultBadge = (e) => {
       const [label, cls] = RESULT[e.result] || [e.result, 'badge-off'];
@@ -402,7 +439,7 @@
     };
     const sourceHtml = (s, e = {}) => {
       const app = [e.host, e.appVersion ? `v${e.appVersion}` : ''].filter(Boolean).join(' · ');
-      const appHtml = app ? `<small class="muted" title="PC · versi aplikasi">${esc(app)}</small>` : '';
+      const appHtml = app ? `<small class="muted" title="PC · app version">${esc(app)}</small>` : '';
       if (!s || !s.ip) return appHtml || '<span class="muted">–</span>';
       return `<div class="source-cell"><span class="code-text">${esc(s.ip)}</span>${s.country ? ` <small class="muted">${esc(s.country)}</small>` : ''}${appHtml ? `<br>${appHtml}` : ''} ${s.userAgent ? `<small class="muted source-ua" title="${esc(s.userAgent)}">${esc(s.userAgent)}</small>` : ''}</div>`;
     };
@@ -419,16 +456,16 @@
       pageLength: 25,
       lengthMenu: [25, 50, 100],
       order: [[0, 'desc']],
-      language: { ...LANG, emptyTable: 'Belum ada event webhook.', searchPlaceholder: 'Cari code, IGG ID, IP…' },
+      language: { ...LANG, emptyTable: 'No webhook events yet.', searchPlaceholder: 'Search code, IGG ID, IP…' },
       ajax: (data, callback) => ajax(data, (json) => { updateCounts(json.last24h); callback(json); }),
       columns: [
         { data: 'at', name: 'createdAt', className: 'nowrap', render: (d, t, e) => html.stack(fmtDate(e.eventTime || d), new Date(e.eventTime || d).toLocaleTimeString('id-ID')) },
-        { data: 'server', orderable: false, render: (s) => (s ? `<a href="/admin/server/${esc(s.id)}">${esc(s.name)}</a>` : '<span class="muted">(dihapus)</span>') },
+        { data: 'server', orderable: false, render: (s) => (s ? `<a href="/admin/server/${esc(s.id)}">${esc(s.name)}</a>` : '<span class="muted">(deleted)</span>') },
         { data: 'source', orderable: false, render: (s, t, e) => sourceHtml(s, e) },
         { data: 'iggId', name: 'iggId', render: (v) => (v ? `<span class="code-text">${esc(v)}</span>` : '<span class="muted">–</span>') },
         {
           data: 'urlCode', name: 'urlCode',
-          render: (v) => (v ? `<a href="/admin/orders?q=${encodeURIComponent(v)}" class="code-text" title="Lihat order dengan code ini">${esc(v)}</a>` : '<span class="muted">–</span>'),
+          render: (v) => (v ? `<a href="/admin/orders?q=${encodeURIComponent(v)}" class="code-text" title="View orders with this code">${esc(v)}</a>` : '<span class="muted">–</span>'),
         },
         { data: 'gems', name: 'gems', className: 'num', render: (v, t, e) => gainHtml(v, e.totalGems) },
         { data: 'marks', name: 'marks', className: 'num', render: (v, t, e) => gainHtml(v, e.allMarks) },
@@ -471,7 +508,7 @@
     whTable.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-wh-detail-btn]');
       if (!btn) return;
-      box.innerHTML = '<p class="muted">Memuat…</p>';
+      box.innerHTML = '<p class="muted">Loading…</p>';
       dlg.showModal();
       try {
         const d = await api('GET', `/admin/webhooks/api/${btn.dataset.whDetailBtn}`);
@@ -479,31 +516,31 @@
         box.innerHTML = `
           <div class="data-block">
             ${kv([
-              ['Diterima', esc(fmtDateTime(d.at))],
-              ['Waktu event', d.eventTime ? esc(fmtDateTime(d.eventTime)) : ''],
-              ['Server', d.server ? `<a href="/admin/server/${esc(d.server.id)}">${esc(d.server.name)}</a>` : '(dihapus)'],
+              ['Received', esc(fmtDateTime(d.at))],
+              ['Event time', d.eventTime ? esc(fmtDateTime(d.eventTime)) : ''],
+              ['Server', d.server ? `<a href="/admin/server/${esc(d.server.id)}">${esc(d.server.name)}</a>` : '(deleted)'],
               ['Event', esc(d.event || '–')],
-              ['Hasil', resultBadge(d)],
+              ['Result', resultBadge(d)],
               ['Order', d.order ? `<a href="/admin/orders?q=${encodeURIComponent(d.order.code || '')}" class="code-text">${esc(d.order.code || d.order.id)}</a> · ${esc(STATUS_LABEL[d.order.status] || d.order.status)} · ${esc(`${d.order.clicks}/${d.order.target}`)}` : ''],
-              ['Progres saat itu', esc(d.progress)],
+              ['Progress at the time', esc(d.progress)],
               ['IGG ID', esc(d.iggId)],
               ['Code', esc(d.urlCode)],
               ['Gems', esc(num(d.gems))],
               ['Total gems', esc(num(d.totalGems))],
               ['Marks', esc(num(d.marks))],
               ['Total marks', esc(num(d.allMarks))],
-              ['Sisa main', esc(num(d.playsLeft))],
+              ['Plays left', esc(num(d.playsLeft))],
               ['PC (host)', esc(d.host)],
-              ['Versi aplikasi', esc(d.appVersion)],
+              ['App version', esc(d.appVersion)],
             ])}
-            ${d.text ? `<div class="data-sub"><h3>Pesan</h3><pre class="json-raw">${esc(d.text)}</pre></div>` : ''}
-            <div class="data-sub"><h3>Asal request</h3>${kv([
-              ['IP pengirim', s.ip ? `<span class="code-text">${esc(s.ip)}</span>` : '–'],
-              ['Negara', esc(s.country)],
+            ${d.text ? `<div class="data-sub"><h3>Message</h3><pre class="json-raw">${esc(d.text)}</pre></div>` : ''}
+            <div class="data-sub"><h3>Request origin</h3>${kv([
+              ['Sender IP', s.ip ? `<span class="code-text">${esc(s.ip)}</span>` : '–'],
+              ['Country', esc(s.country)],
               ['User-Agent', esc(s.userAgent)],
               ['CF-Connecting-IP', esc(s.cfIp)],
               ['X-Forwarded-For', esc(s.forwardedFor)],
-              ['Koneksi dari', esc(s.remoteAddress)],
+              ['Connection from', esc(s.remoteAddress)],
             ])}</div>
             <div class="data-sub"><h3>Payload</h3><pre class="json-raw">${esc(typeof d.payload === 'string' ? d.payload : JSON.stringify(d.payload, null, 2))}</pre></div>
           </div>`;
@@ -530,18 +567,18 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[4, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari nama atau username…' },
+      language: { ...LANG, searchPlaceholder: 'Search name or username…' },
       ajax: serverAjax('/admin/api/users', () => ({ role: roleFilter ? roleFilter.value : '' })),
       columns: [
         {
           data: 'name', name: 'name',
           render: (n, t, u) => `<div class="user-cell"><span class="avatar avatar-sm">${esc(initials(n))}</span>${html.stack(
-            `<strong>${esc(n)}</strong>${u.isSelf ? ' <small class="muted">(Anda)</small>' : ''}`, `@${esc(u.username)}`)}</div>`,
+            `<strong>${esc(n)}</strong>${u.isSelf ? ' <small class="muted">(you)</small>' : ''}`, `@${esc(u.username)}`)}</div>`,
         },
         { data: 'role', name: 'role', render: html.roleBadge },
         {
           data: 'isActive', name: 'isActive',
-          render: (a) => `<span class="badge ${a ? 'badge-ok' : 'badge-off'}">${a ? 'Aktif' : 'Nonaktif'}</span>`,
+          render: (a) => `<span class="badge ${a ? 'badge-ok' : 'badge-off'}">${a ? 'Active' : 'Inactive'}</span>`,
         },
         {
           data: 'unpaidTotal', orderable: false,
@@ -558,8 +595,8 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, u) =>
             `<a href="/admin/users/${esc(u.id)}/edit" class="btn btn-sm">Edit</a>${u.isSelf ? '' : `
-            <button type="button" class="btn btn-sm btn-ghost" data-toggle-user="${esc(u.id)}">${u.isActive ? 'Nonaktifkan' : 'Aktifkan'}</button>
-            <button type="button" class="btn btn-sm btn-danger" data-delete-user="${esc(u.id)}" data-name="${esc(u.name)}">Hapus</button>`}`,
+            <button type="button" class="btn btn-sm btn-ghost" data-toggle-user="${esc(u.id)}">${u.isActive ? 'Deactivate' : 'Activate'}</button>
+            <button type="button" class="btn btn-sm btn-danger" data-delete-user="${esc(u.id)}" data-name="${esc(u.name)}">Delete</button>`}`,
         },
       ],
       drawCallback(settings) { if (totalEl) totalEl.textContent = new DataTable.Api(settings).page.info().recordsDisplay; },
@@ -579,7 +616,7 @@
         if (toggle) {
           toast((await api('PATCH', `/admin/users/${toggle.dataset.toggleUser}/toggle`)).message);
           reload();
-        } else if (del && await confirmUI({ title: `Hapus user ${del.dataset.name}?`, message: 'Semua order dan bukti bayar milik user ini ikut terhapus. Tindakan ini tidak bisa dibatalkan.', tone: 'danger', okText: 'Hapus user' })) {
+        } else if (del && await confirmUI({ title: `Delete user ${del.dataset.name}?`, message: 'All orders and payment proofs of this user will be deleted too. This cannot be undone.', tone: 'danger', okText: 'Delete user' })) {
           toast((await api('DELETE', `/admin/users/${del.dataset.deleteUser}`)).message);
           reload();
         }
@@ -622,7 +659,7 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[3, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari nama file, tipe, atau pengupload…', emptyTable: 'Belum ada file. Klik Upload file untuk menambahkan.' },
+      language: { ...LANG, searchPlaceholder: 'Search file name, type, or uploader…', emptyTable: 'No files yet. Click Upload file to add some.' },
       ajax: (data, callback) => ajax(data, (json) => {
         if (totalSizeEl) totalSizeEl.textContent = fmtSize(json.totalSize || 0);
         callback(json);
@@ -636,7 +673,7 @@
         { data: 'size', name: 'size', render: fmtSize },
         {
           data: 'uploadedBy', orderable: false,
-          render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(dihapus)</span>'),
+          render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(deleted)</span>'),
         },
         { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
         { data: 'downloads', name: 'downloads', render: (n) => `<span class="badge">${Number(n) || 0}×</span>` },
@@ -644,7 +681,7 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, f) =>
             `<a href="/admin/files/${esc(f.id)}/download" class="btn btn-sm btn-primary" download>⬇ Download</a>
-            <button type="button" class="btn btn-sm btn-danger" data-delete-file="${esc(f.id)}" data-name="${esc(f.name)}">Hapus</button>`,
+            <button type="button" class="btn btn-sm btn-danger" data-delete-file="${esc(f.id)}" data-name="${esc(f.name)}">Delete</button>`,
         },
       ],
       drawCallback(settings) { if (totalEl) totalEl.textContent = new DataTable.Api(settings).page.info().recordsDisplay; },
@@ -655,7 +692,7 @@
     filesTable.addEventListener('click', async (e) => {
       const del = e.target.closest('[data-delete-file]');
       if (!del) return;
-      if (!(await confirmUI({ title: 'Hapus file?', message: `"${del.dataset.name}" akan dihapus permanen dari server.`, tone: 'danger', okText: 'Hapus' }))) return;
+      if (!(await confirmUI({ title: 'Delete file?', message: `"${del.dataset.name}" will be permanently deleted from the server.`, tone: 'danger', okText: 'Delete' }))) return;
       try {
         toast((await api('DELETE', `/admin/files/${del.dataset.deleteFile}`)).message);
         reload();
@@ -681,10 +718,10 @@
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const tooBig = (f) => f.size > MAX_MB * 1024 * 1024;
       const problem = (files) => {
-        if (!files.length) return 'Pilih minimal satu file.';
-        if (files.length > MAX_FILES) return `Maksimal ${MAX_FILES} file sekali upload.`;
+        if (!files.length) return 'Choose at least one file.';
+        if (files.length > MAX_FILES) return `At most ${MAX_FILES} files per upload.`;
         const big = files.find(tooBig);
-        if (big) return `"${big.name}" melebihi ${fmtSize(MAX_MB * 1024 * 1024)}.`;
+        if (big) return `"${big.name}" exceeds ${fmtSize(MAX_MB * 1024 * 1024)}.`;
         return null;
       };
       const renderList = () => {
@@ -729,7 +766,7 @@
         if (!job) return;
         e.preventDefault();
         e.stopPropagation();
-        confirmUI({ title: 'Batalkan upload?', message: 'Upload yang sedang berjalan akan dihentikan. File yang sudah selesai tetap tersimpan.', tone: 'danger', okText: 'Batalkan upload', cancelText: 'Lanjutkan' })
+        confirmUI({ title: 'Cancel upload?', message: 'The running upload will be stopped. Files that already finished stay saved.', tone: 'danger', okText: 'Cancel upload', cancelText: 'Continue' })
           .then((yes) => { if (yes) job?.cancel(); });
       };
       form.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) askCancel(e); }, true);
@@ -749,7 +786,7 @@
           let res = {};
           try { res = JSON.parse(xhr.responseText); } catch { /* bukan JSON */ }
           if (xhr.status >= 200 && xhr.status < 300) return resolve(res);
-          reject(Object.assign(new Error(res.error || (xhr.status ? `Gagal (${xhr.status}).` : 'Koneksi terputus.')), { status: xhr.status, data: res }));
+          reject(Object.assign(new Error(res.error || (xhr.status ? `Failed (${xhr.status}).` : 'Connection lost.')), { status: xhr.status, data: res }));
         };
         xhr.send(blob);
       });
@@ -768,27 +805,27 @@
         show(0);
 
         while (received < file.size) {
-          if (job.cancelled) throw new Error('Dibatalkan.');
+          if (job.cancelled) throw new Error('Cancelled.');
           const blob = file.slice(received, received + init.chunkSize);
           try {
             const res = await sendChunk(`${url}?offset=${received}`, blob, (loaded) => show(received + loaded));
             received = res.received;
             fails = 0;
           } catch (err) {
-            if (job.cancelled) throw new Error('Dibatalkan.');
+            if (job.cancelled) throw new Error('Cancelled.');
             if (err.status === 401) { window.location.href = '/login'; throw err; }
             if ([403, 404, 413, 422].includes(err.status)) throw err; // tidak bisa diulang
             if (typeof err.data?.received === 'number') received = err.data.received; // posisi dari server (409)
             if (err.status === 409) { if (++fails > MAX_RETRY) throw err; await sleep(500); continue; }
-            if (++fails > MAX_RETRY) throw new Error(`${err.message} Sudah dicoba ${MAX_RETRY} kali.`);
-            markFile(i, 'active', `mencoba lagi (${fails})…`);
+            if (++fails > MAX_RETRY) throw new Error(`${err.message} Tried ${MAX_RETRY} times.`);
+            markFile(i, 'active', `retrying (${fails})…`);
             await sleep(Math.min(1000 * 2 ** (fails - 1), 15000));
             // Tanyakan ke server sampai mana data sudah diterima, lalu lanjutkan dari sana
             try { received = (await api('GET', url)).received; } catch (e) { if (e.status === 404) throw e; }
           }
           show(received);
         }
-        setProgress(doneBefore + file.size, totalBytes, 'Menyimpan…');
+        setProgress(doneBefore + file.size, totalBytes, 'Saving…');
         const done = await api('POST', `${url}/complete`);
         job.uploadUrl = null;
         return done;
@@ -818,15 +855,15 @@
         const failed = [];
         const failedFiles = [];
         for (let i = 0; i < files.length; i++) {
-          if (job.cancelled) { markFile(i, 'failed', 'dibatalkan'); continue; }
+          if (job.cancelled) { markFile(i, 'failed', 'cancelled'); continue; }
           try {
             await uploadOne(files[i], i, doneBytes, totalBytes);
             ok.push(files[i].name);
-            markFile(i, 'done', 'selesai ✓');
+            markFile(i, 'done', 'done ✓');
           } catch (er) {
             failed.push(`${files[i].name}: ${er.message}`);
             failedFiles.push(files[i]);
-            markFile(i, 'failed', job.cancelled ? 'dibatalkan' : 'gagal');
+            markFile(i, 'failed', job.cancelled ? 'cancelled' : 'failed');
             if (job.uploadUrl) api('DELETE', job.uploadUrl).catch(() => {}); // buang potongan di server
             job.uploadUrl = null;
           }
@@ -840,22 +877,22 @@
         if (ok.length) reload();
 
         if (cancelled) {
-          toast(ok.length ? `Upload dibatalkan. ${ok.length} file sudah tersimpan.` : 'Upload dibatalkan.', 'error');
+          toast(ok.length ? `Upload cancelled. ${ok.length} file(s) already saved.` : 'Upload cancelled.', 'error');
           reset();
         } else if (!failed.length) {
-          toast(ok.length === 1 ? `File "${ok[0]}" berhasil diupload.` : `${ok.length} file berhasil diupload.`);
+          toast(ok.length === 1 ? `File "${ok[0]}" uploaded.` : `${ok.length} files uploaded.`);
           dialog?.close();
           reset();
         } else {
           prog.hidden = true;
-          toast(`${ok.length ? `${ok.length} file berhasil, ` : ''}${failed.length} gagal. ${failed.join(' · ')}`, 'error');
+          toast(`${ok.length ? `${ok.length} succeeded, ` : ''}${failed.length} failed. ${failed.join(' · ')}`, 'error');
           // Sisakan hanya file yang gagal agar bisa langsung dicoba lagi dengan tombol Upload
           try {
             const keep = new DataTransfer();
             failedFiles.forEach((f) => keep.items.add(f));
             input.files = keep.files;
             renderList();
-            submit.textContent = 'Coba lagi';
+            submit.textContent = 'Try again';
           } catch { /* browser lama: pilih ulang file */ }
         }
       });
@@ -869,14 +906,14 @@
   if (payUsersTable && payHistoryTable) {
     const showAll = document.querySelector('[data-show-all]');
     const userCell = (u) =>
-      u && u.name ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(user dihapus)</span>';
+      u && u.name ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(deleted user)</span>';
 
     const dtUsers = new DataTable(payUsersTable, baseOptions(payUsersTable, {
       serverSide: true,
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[1, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari nama atau username…', emptyTable: 'Tidak ada tagihan. Semua order sudah dibayar 🎉', zeroRecords: 'Tidak ada user yang cocok' },
+      language: { ...LANG, searchPlaceholder: 'Search name or username…', emptyTable: 'No bills. All orders are paid 🎉', zeroRecords: 'No matching users' },
       ajax: serverAjax('/admin/payments/api/users', () => ({ show: showAll?.checked ? 'all' : '' })),
       columns: [
         { data: 'name', name: 'name', render: (n, t, r) => userCell(r) },
@@ -891,8 +928,8 @@
         {
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, r) =>
-            `<a class="btn btn-sm btn-ghost" href="/admin/orders?q=${encodeURIComponent(r.username || '')}" data-orders-of="${esc(r.username || '')}">Order</a>${r.unpaidCount
-              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${r.unpaidTotal}" data-currency="${esc(r.currency)}">✓ Tandai lunas</button>`
+            `<a class="btn btn-sm btn-ghost" href="/admin/orders?q=${encodeURIComponent(r.username || '')}" data-orders-of="${esc(r.username || '')}">Orders</a>${r.unpaidCount
+              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${r.unpaidTotal}" data-currency="${esc(r.currency)}">✓ Mark paid</button>`
               : ''}`,
         },
       ],
@@ -903,7 +940,7 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[0, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari code, nama, atau username…', emptyTable: 'Belum ada pembayaran.' },
+      language: { ...LANG, searchPlaceholder: 'Search code, name, or username…', emptyTable: 'No payments yet.' },
       ajax: serverAjax('/admin/payments/api/history', () => ({})),
       columns: [
         { data: 'paidAt', name: 'paidAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
@@ -913,7 +950,7 @@
         { data: 'paidAmount', name: 'paidAmount', render: (v, t, o) => `<strong class="money paid">${money(v, o.paidCurrency)}</strong>` },
         {
           data: null, orderable: false, className: 'actions dt-right',
-          render: (d, t, o) => `<button type="button" class="btn btn-sm btn-ghost" data-unpay="${esc(o.id)}" data-code="${esc(o.code || '')}">Batalkan</button>`,
+          render: (d, t, o) => `<button type="button" class="btn btn-sm btn-ghost" data-unpay="${esc(o.id)}" data-code="${esc(o.code || '')}">Undo</button>`,
         },
       ],
     }));
@@ -921,13 +958,13 @@
     /* ---- Verifikasi bukti bayar ---- */
     const verifyTable = document.querySelector('table[data-table="admin-pay-verify"]');
     const verifyStatus = document.querySelector('[data-verify-status]');
-    const REVIEW_LABEL = { pending: 'Menunggu verifikasi', approved: 'Disetujui', rejected: 'Ditolak', expired: 'Kedaluwarsa', cancelled: 'Dibatalkan' };
-    const QRIS_LABEL = { pending: 'Menunggu pembayaran', approved: 'Lunas (otomatis)' };
+    const REVIEW_LABEL = { pending: 'Awaiting verification', approved: 'Approved', rejected: 'Rejected', expired: 'Expired', cancelled: 'Cancelled' };
+    const QRIS_LABEL = { pending: 'Awaiting payment', approved: 'Paid (automatic)' };
     const isQris = (p) => p.gateway === 'duitku';
     const reviewBadge = (p) => {
       const label = (isQris(p) && QRIS_LABEL[p.status]) || REVIEW_LABEL[p.status] || p.status;
       const b = `<span class="badge review-${esc(p.status)}">${esc(label)}</span>`;
-      const by = p.reviewedBy ? `oleh @${esc(p.reviewedBy.username)}` : isQris(p) && p.status === 'pending' && p.expiresAt ? `berlaku s.d. ${esc(fmtTime(p.expiresAt))}` : '';
+      const by = p.reviewedBy ? `by @${esc(p.reviewedBy.username)}` : isQris(p) && p.status === 'pending' && p.expiresAt ? `valid until ${esc(fmtTime(p.expiresAt))}` : '';
       const note = p.note ? `“${esc(p.note)}”` : '';
       return [by, note].some(Boolean) ? html.stack(b, [by, note].filter(Boolean).join(' · ')) : b;
     };
@@ -940,29 +977,29 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[0, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari code, nama, atau username…', emptyTable: 'Tidak ada data pembayaran.' },
+      language: { ...LANG, searchPlaceholder: 'Search code, name, or username…', emptyTable: 'No payment data.' },
       ajax: serverAjax('/admin/payments/api/verifications', () => ({ status: verifyStatus ? verifyStatus.value : 'pending' })),
       columns: [
         { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
         { data: 'user', orderable: false, render: userCell },
         {
           data: 'amount', name: 'amount',
-          render: (v, t, p) => html.stack(`<strong class="money">${money(v, p.currency)}</strong>`, `${p.count} order${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`),
+          render: (v, t, p) => html.stack(`<strong class="money">${money(v, p.currency)}</strong>`, `${p.count} order(s)${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`),
         },
         {
           data: 'proofUrl', orderable: false,
           render: (u, t, p) => (isQris(p)
             ? html.stack(`<span class="badge gw-qris">QRIS · Duitku</span>`, p.reference ? `<span class="code-text">${esc(p.reference)}</span>` : '')
-            : `<button type="button" class="proof-thumb" data-view-proof="${esc(p.id)}" title="Lihat bukti bayar"><img src="${esc(u)}" alt="Bukti bayar" loading="lazy"></button>`),
+            : `<button type="button" class="proof-thumb" data-view-proof="${esc(p.id)}" title="View payment proof"><img src="${esc(u)}" alt="Payment proof" loading="lazy"></button>`),
         },
         { data: 'status', orderable: false, render: (s, t, p) => reviewBadge(p) },
         {
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, p) => (isQris(p)
-            ? (p.status === 'pending' ? `<button type="button" class="btn btn-sm btn-ghost" data-check-qris="${esc(p.id)}">↻ Cek status</button>` : '')
+            ? (p.status === 'pending' ? `<button type="button" class="btn btn-sm btn-ghost" data-check-qris="${esc(p.id)}">↻ Check status</button>` : '')
             : p.status === 'pending'
-            ? `<button type="button" class="btn btn-sm btn-primary" data-approve="${esc(p.id)}">✓ Setujui</button> <button type="button" class="btn btn-sm btn-danger" data-reject="${esc(p.id)}">Tolak</button>`
-            : `<button type="button" class="btn btn-sm btn-ghost" data-view-proof="${esc(p.id)}">Lihat</button>`),
+            ? `<button type="button" class="btn btn-sm btn-primary" data-approve="${esc(p.id)}">✓ Approve</button> <button type="button" class="btn btn-sm btn-danger" data-reject="${esc(p.id)}">Reject</button>`
+            : `<button type="button" class="btn btn-sm btn-ghost" data-view-proof="${esc(p.id)}">View</button>`),
         },
       ],
     }));
@@ -990,7 +1027,7 @@
 
     // Tab tanpa memuat ulang halaman (#verifikasi / #tagihan / #riwayat)
     const tabs = document.querySelectorAll('[data-pay-tab]');
-    const TAB_HASH = { verify: '#verifikasi', bills: '#tagihan', history: '#riwayat' };
+    const TAB_HASH = { verify: '#verify', bills: '#bills', history: '#history' };
     const showTab = (name) => {
       tabs.forEach((t) => t.classList.toggle('active', t.dataset.payTab === name));
       document.querySelectorAll('[data-pay-panel]').forEach((p) => { p.hidden = p.dataset.payPanel !== name; });
@@ -1013,15 +1050,15 @@
       let body;
       const row = dtVerify?.row(`#row-${id}`).data();
       const details = row
-        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(user dihapus)'], ['Tagihan', `${row.count} order × ${money(row.price, row.currency)}`], ['Total', money(row.amount, row.currency)]]
+        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(deleted user)'], ['Bill', `${row.count} order(s) × ${money(row.price, row.currency)}`], ['Total', money(row.amount, row.currency)]]
         : [];
       if (approve) {
-        const ok = await confirmUI({ title: 'Setujui pembayaran?', message: 'Semua order di bukti bayar ini akan ditandai Lunas.', details, tone: 'success', okText: '✓ Setujui' });
+        const ok = await confirmUI({ title: 'Approve payment?', message: 'All orders in this payment proof will be marked as Paid.', details, tone: 'success', okText: '✓ Approve' });
         if (!ok) return false;
       } else {
         const note = await confirmUI({
-          title: 'Tolak bukti bayar?', message: 'Order di bukti ini kembali menjadi Belum bayar dan user bisa mengirim ulang bukti.', details, tone: 'danger', okText: 'Tolak',
-          input: { label: 'Alasan penolakan (opsional, terlihat oleh user)', placeholder: 'Contoh: nominal transfer tidak sesuai', maxlength: 300 },
+          title: 'Reject payment proof?', message: 'Orders in this proof go back to Unpaid and the user can submit a new proof.', details, tone: 'danger', okText: 'Reject',
+          input: { label: 'Rejection reason (optional, visible to the user)', placeholder: 'Example: transfer amount does not match', maxlength: 300 },
         });
         if (note === null) return false;
         body = { note };
@@ -1039,8 +1076,8 @@
       proofDialog.querySelector('[data-proof-img]').src = row.proofUrl;
       proofDialog.querySelector('[data-proof-full]').href = row.proofUrl;
       proofDialog.querySelector('[data-proof-info]').innerHTML =
-        `<div><strong>${row.user ? `${esc(row.user.name)} (@${esc(row.user.username)})` : '(user dihapus)'}</strong> · ${esc(fmtDateTime(row.createdAt))}</div>
-         <div>${row.count} order × ${money(row.price, row.currency)} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
+        `<div><strong>${row.user ? `${esc(row.user.name)} (@${esc(row.user.username)})` : '(deleted user)'}</strong> · ${esc(fmtDateTime(row.createdAt))}</div>
+         <div>${row.count} order(s) × ${money(row.price, row.currency)} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
          ${row.codes?.length ? `<div class="code-text small">${esc(row.codes.filter(Boolean).join(', '))}</div>` : ''}
          <div>${reviewBadge(row)}</div>`;
       proofDialog.querySelectorAll('[data-proof-approve], [data-proof-reject]').forEach((b) => { b.hidden = row.status !== 'pending'; });
@@ -1073,7 +1110,7 @@
       const btn = e.target.closest('[data-pay-user]');
       if (!btn) return;
       const { name, count, total, currency } = btn.dataset;
-      if (!(await confirmUI({ title: 'Tandai lunas?', message: `Semua tagihan milik ${name} akan ditandai Lunas.`, details: [['Jumlah', `${count} order`], ['Total', money(total, currency)]], tone: 'success', okText: '✓ Tandai lunas' }))) return;
+      if (!(await confirmUI({ title: 'Mark as paid?', message: `All bills of ${name} will be marked as Paid.`, details: [['Count', `${count} order(s)`], ['Total', money(total, currency)]], tone: 'success', okText: '✓ Mark paid' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/payments/users/${btn.dataset.payUser}/pay`)).message);
@@ -1084,7 +1121,7 @@
     payHistoryTable.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-unpay]');
       if (!btn) return;
-      if (!(await confirmUI({ title: 'Batalkan pelunasan?', message: `Order ${btn.dataset.code || ''} akan kembali menjadi Belum bayar.`.replace('  ', ' '), tone: 'danger', okText: 'Batalkan pelunasan', cancelText: 'Tutup' }))) return;
+      if (!(await confirmUI({ title: 'Undo payment?', message: `Order ${btn.dataset.code || ''} will go back to Unpaid.`.replace('  ', ' '), tone: 'danger', okText: 'Undo payment', cancelText: 'Close' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/payments/orders/${btn.dataset.unpay}/unpay`)).message);
@@ -1104,11 +1141,11 @@
 
     const dtOrders = new DataTable(dashOrders, baseOptions(dashOrders, {
       ...small,
-      language: { ...LANG, emptyTable: 'Belum ada order.' },
+      language: { ...LANG, emptyTable: 'No orders yet.' },
       columns: [
         {
           data: 'createdAt', className: 'nowrap',
-          render: displayOnly((d, o) => html.stack(o.user ? esc(o.user.name) : '(dihapus)', `${fmtDate(d)} ${fmtTime(d)}`), (d) => new Date(d).getTime()),
+          render: displayOnly((d, o) => html.stack(o.user ? esc(o.user.name) : '(deleted)', `${fmtDate(d)} ${fmtTime(d)}`), (d) => new Date(d).getTime()),
         },
         { data: 'link', className: 'link-cell link-cell-sm', render: displayOnly((l) => html.link(l, 32)) },
         { data: 'clicks', render: displayOnly((c, o) => html.progress(o)) },
@@ -1149,7 +1186,7 @@
       ajax: { url: '/api/orders', dataSrc: 'data' },
       lengthMenu: [10, 25, 50, 100, -1],
       order: [[2, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Cari code atau tempel link…', emptyTable: 'Belum ada order. Klik + Order untuk memulai.' },
+      language: { ...LANG, searchPlaceholder: 'Search code or paste a link…', emptyTable: 'No orders yet. Click + Order to get started.' },
       columns: [
         { data: null, orderable: false, searchable: false, className: 'no-col', render: () => '' },
         // Member hanya melihat code; link disembunyikan (tidak dikirim server)
@@ -1168,8 +1205,8 @@
           data: null, orderable: false, searchable: false, className: 'actions dt-right',
           // Selalu tampil; aktif hanya untuk order Selesai (lainnya pudar + penjelasan saat diklik)
           render: (d, t, o) => (o.status === 'completed'
-            ? `<button type="button" class="btn btn-sm btn-report" data-report="${esc(o.id)}">⚠ Lapor kurang</button>`
-            : `<button type="button" class="btn btn-sm btn-report is-off" data-report="${esc(o.id)}" aria-disabled="true" title="Bisa dilaporkan setelah order Selesai">⚠ Lapor kurang</button>`),
+            ? `<button type="button" class="btn btn-sm btn-report" data-report="${esc(o.id)}">⚠ Report short</button>`
+            : `<button type="button" class="btn btn-sm btn-report is-off" data-report="${esc(o.id)}" aria-disabled="true" title="Can be reported once the order is Completed">⚠ Report short</button>`),
         },
       ],
     }));
@@ -1185,23 +1222,23 @@
       const target = o.target || 10;
       if (o.status !== 'completed') {
         const why = {
-          pending: 'order masih Menunggu diproses',
-          processing: `order masih Diproses (${Math.min(o.clicks, target)}/${target})`,
-          cancelled: 'order sudah Dibatalkan',
-        }[o.status] || 'order belum Selesai';
-        toast(`Lapor kurang bisa dipakai setelah order Selesai (${target}/${target}). Saat ini ${why}.`, 'error');
+          pending: 'the order is still Pending',
+          processing: `the order is still Processing (${Math.min(o.clicks, target)}/${target})`,
+          cancelled: 'the order was Cancelled',
+        }[o.status] || 'the order is not Completed';
+        toast(`Report short is available once the order is Completed (${target}/${target}). Right now ${why}.`, 'error');
         return;
       }
       const v = await confirmUI({
-        title: 'Lapor kurang?',
-        message: 'Order akan dibuka lagi dengan status Diproses agar admin memproses ulang bagian yang kurang.',
-        details: [['Code', o.code || '—'], ['Progres sekarang', `${Math.min(o.clicks, target)}/${target}`]],
+        title: 'Report shortfall?',
+        message: 'The order will be reopened as Processing so the admin can redo the missing part.',
+        details: [['Code', o.code || '—'], ['Current progress', `${Math.min(o.clicks, target)}/${target}`]],
         tone: 'danger',
         icon: '⚠',
-        okText: 'Kirim laporan',
+        okText: 'Send report',
         fields: [
-          { name: 'short', label: 'Kurang berapa?', type: 'number', min: 1, max: target, value: target, required: true, inputmode: 'numeric', hint: `Isi 1–${target}. Progres akan menjadi ${target} − jumlah kurang.` },
-          { name: 'note', label: 'Catatan (opsional)', type: 'textarea', maxlength: 300, placeholder: 'Contoh: hadiah baru masuk 7 dari 10' },
+          { name: 'short', label: 'How many short?', type: 'number', min: 1, max: target, value: target, required: true, inputmode: 'numeric', hint: `Enter 1–${target}. Progress becomes ${target} − shortfall.` },
+          { name: 'note', label: 'Note (optional)', type: 'textarea', maxlength: 300, placeholder: 'Example: only 7 of 10 rewards arrived' },
         ],
       });
       if (!v) return;
@@ -1236,34 +1273,41 @@
       const amount = document.querySelector('[data-pay-amount]');
       const cur = p.currency || 'IDR';
       const m = (n, c = cur) => money(n, c);
-      if (amount) amount.textContent = qr ? '· menunggu QRIS' : p.count ? `· ${m(p.total)}` : '';
+      if (amount) amount.textContent = qr ? '· awaiting QRIS' : p.count ? `· ${m(p.total)}` : '';
       payBtn?.classList.toggle('has-bill', p.count > 0 || Boolean(qr));
 
       // QR sebelumnya baru saja lunas
-      if (prev?.qris && !qr && p.latest?.status === 'approved') toast(`✅ Pembayaran ${m(p.latest.amount, p.latest.currency)} diterima. Order sudah Lunas.`);
+      if (prev?.qris && !qr && p.latest?.status === 'approved') toast(`✅ Payment of ${m(p.latest.amount, p.latest.currency)} received. Orders are Paid.`);
       if (!payDialog) return;
 
       // Ringkasan: saat ada QR aktif, tampilkan isi QR tersebut
       const count = qr ? qr.count : p.count;
       const total = qr ? qr.amount : p.total;
-      q('[data-pay-count]').textContent = `${count} order`;
+      q('[data-pay-count]').textContent = `${count} order(s)`;
       q('[data-pay-price]').textContent = m(p.price);
       q('[data-pay-total]').textContent = qr ? m(total, qr.currency) : m(total);
       q('[data-pay-formula]').textContent = qr
-        ? `${qr.count} × ${m(qr.price, qr.currency)} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} order baru bisa dibayar setelah QR ini selesai` : ''}`
-        : p.count ? `${p.count} × ${m(p.price)} = ${m(p.total)}` : 'Tidak ada tagihan. Semua order sudah dibayar.';
+        ? `${qr.count} × ${m(qr.price, qr.currency)} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this QR is done` : ''}`
+        : p.count ? `${p.count} × ${m(p.price)} = ${m(p.total)}` : 'No bills. All orders are paid.';
       const codes = q('[data-pay-codes]');
       const list = qr ? qr.codes.map((c) => ({ code: c })) : p.orders;
       codes.hidden = !list.length;
       codes.innerHTML = list
         .map((o) => `<li><span class="code-text">${o.code ? esc(o.code) : '—'}</span>${o.createdAt ? `<small class="muted">${esc(fmtDateTime(o.createdAt))}</small>` : ''}</li>`)
-        .join('') + (!qr && p.count > p.orders.length ? `<li class="muted small">…dan ${p.count - p.orders.length} order lainnya</li>` : '');
+        .join('') + (!qr && p.count > p.orders.length ? `<li class="muted small">…and ${p.count - p.orders.length} more order(s)</li>` : '');
 
       // Tujuan transfer (manual)
       if (p.account && q('[data-pay-method]')) {
         q('[data-pay-method]').textContent = p.account.method || 'GoPay';
         q('[data-pay-number]').textContent = p.account.number || '-';
         q('[data-pay-name]').textContent = p.account.name || '-';
+      }
+      // Batas tagihan belum lunas (USD) di dialog order
+      const lim = document.querySelector('[data-order-limit]');
+      if (lim && p.limit) {
+        lim.querySelector('[data-order-limit-used]').textContent = money(p.limit.used, p.limit.currency);
+        lim.querySelector('[data-order-limit-full]').hidden = p.limit.canOrder;
+        lim.classList.toggle('is-full', !p.limit.canOrder);
       }
       // USDT (Binance): jumlah yang harus dikirim, 1 USDT = 1 USD
       if (q('[data-pay-usdt]')) q('[data-pay-usdt]').textContent = `${Number(p.total || 0).toFixed(2)} USDT`;
@@ -1274,29 +1318,29 @@
       let msg = '';
       let cls = '';
       if (p.pending?.proofs) {
-        msg = `⏳ Bukti bayar <b>${m(p.pending.amount, p.pending.currency)}</b> untuk ${p.pending.orders} order sedang diverifikasi admin.`;
+        msg = `⏳ Payment proof of <b>${m(p.pending.amount, p.pending.currency)}</b> for ${p.pending.orders} order(s) is being verified by the admin.`;
         cls = 'info';
       } else if (qr) {
         msg = '';
       } else if (p.latest?.status === 'rejected') {
-        msg = `❌ Bukti bayar terakhir (${m(p.latest.amount, p.latest.currency)}) <b>ditolak</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Silakan kirim ulang bukti yang benar.`;
+        msg = `❌ Your last payment proof (${m(p.latest.amount, p.latest.currency)}) was <b>rejected</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Please submit a correct proof.`;
         cls = 'error';
       } else if (p.latest?.status === 'expired' && p.count) {
-        msg = '⌛ QR sebelumnya sudah kedaluwarsa. Buat QR baru untuk membayar.';
+        msg = '⌛ The previous QR has expired. Create a new QR to pay.';
         cls = 'error';
       } else if (p.latest?.status === 'approved' && !p.count) {
-        msg = `✅ Pembayaran terakhir ${m(p.latest.amount, p.latest.currency)} sudah ${p.latest.gateway === 'duitku' ? 'diterima' : 'dikonfirmasi'}.`;
+        msg = `✅ Your last payment of ${m(p.latest.amount, p.latest.currency)} has been ${p.latest.gateway === 'duitku' ? 'received' : 'confirmed'}.`;
         cls = 'ok';
       }
       st.hidden = !msg;
       st.className = `pay-status ${cls}`;
       st.innerHTML = msg;
-      if (!p.count && !qr && p.pending?.proofs) q('[data-pay-formula]').textContent = 'Tidak ada tagihan baru.';
+      if (!p.count && !qr && p.pending?.proofs) q('[data-pay-formula]').textContent = 'No new bills.';
 
       // Form upload hanya jika ada tagihan (manual)
       if (q('[data-pay-form-wrap]')) q('[data-pay-form-wrap]').hidden = !p.count;
       if (q('[data-proof-submit]')) q('[data-proof-submit]').hidden = !p.count;
-      if (amount && !p.count && !qr && p.pending?.proofs) amount.textContent = '· diverifikasi';
+      if (amount && !p.count && !qr && p.pending?.proofs) amount.textContent = '· verifying';
 
       renderQris(p);
     }
@@ -1319,11 +1363,11 @@
       if (!qr.expiresAt) { el.textContent = ''; return; }
       const left = Math.max(0, Math.floor((new Date(qr.expiresAt).getTime() - Date.now()) / 1000));
       const expired = left <= 0;
-      el.textContent = expired ? 'QR sudah kedaluwarsa' : `Berlaku ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+      el.textContent = expired ? 'QR has expired' : `Valid for ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
       el.classList.toggle('is-expired', expired);
       q('[data-qris-img]')?.classList.toggle('is-expired', expired);
       q('[data-qris-box]').classList.toggle('is-expired', expired);
-      if (expired && qrisCreate) { qrisCreate.hidden = false; qrisCreate.textContent = 'Buat QR baru'; }
+      if (expired && qrisCreate) { qrisCreate.hidden = false; qrisCreate.textContent = 'Create new QR'; }
     }
 
     function renderQris(p) {
@@ -1333,7 +1377,7 @@
       q('[data-qris-start]').hidden = Boolean(qr) || !p.count;
       q('[data-qris-box]').hidden = !qr;
       qrisCreate.hidden = qr ? !expired : !p.count;
-      qrisCreate.textContent = qr ? 'Buat QR baru' : `Bayar ${money(p.total, p.currency)} dengan QRIS`;
+      qrisCreate.textContent = qr ? 'Create new QR' : `Pay ${money(p.total, p.currency)} with QRIS`;
       if (qr) {
         const img = q('[data-qris-img]');
         const dl = q('[data-qris-download]');
@@ -1348,7 +1392,7 @@
         link.classList.toggle('btn-primary', !qr.qrImage);
         link.classList.toggle('btn-ghost', Boolean(qr.qrImage));
         q('[data-qris-amount]').textContent = money(qr.amount, qr.currency);
-        q('[data-qris-meta]').textContent = `${qr.count} order${qr.reference ? ` · Ref ${qr.reference}` : ''}`;
+        q('[data-qris-meta]').textContent = `${qr.count} order(s)${qr.reference ? ` · Ref ${qr.reference}` : ''}`;
       }
       // Pantau selama dialog terbuka & QR masih menunggu
       if (qr && payDialog.open) {
@@ -1361,7 +1405,7 @@
     qrisCreate?.addEventListener('click', async () => {
       qrisCreate.disabled = true;
       const label = qrisCreate.textContent;
-      qrisCreate.textContent = 'Membuat QR…';
+      qrisCreate.textContent = 'Creating QR…';
       try {
         const res = await api('POST', '/payments/qris', {});
         toast(res.message);
@@ -1379,7 +1423,7 @@
     q('[data-qris-cancel]')?.addEventListener('click', async (e) => {
       const qr = lastPay?.qris;
       if (!qr) return;
-      if (!(await confirmUI({ title: 'Batalkan QR?', message: 'Jangan batalkan jika Anda sudah membayar. Order di QR ini akan kembali Belum bayar.', details: [['Nominal', money(qr.amount, qr.currency)], ['Order', `${qr.count} order`]], tone: 'danger', okText: 'Batalkan QR', cancelText: 'Kembali' }))) return;
+      if (!(await confirmUI({ title: 'Cancel QR?', message: 'Do not cancel if you have already paid. Orders in this QR will go back to Unpaid.', details: [['Amount', money(qr.amount, qr.currency)], ['Orders', `${qr.count} order(s)`]], tone: 'danger', okText: 'Cancel QR', cancelText: 'Back' }))) return;
       e.target.disabled = true;
       try {
         const res = await api('POST', `/payments/${qr.id}/cancel`, {});
@@ -1421,9 +1465,9 @@
         drop.classList.remove('has-file');
       };
       const problem = (f) => {
-        if (!f) return 'Pilih foto/screenshot bukti bayar terlebih dahulu.';
-        if (!OK_TYPES.includes(f.type)) return 'Bukti bayar harus berupa gambar (JPG, PNG, atau WEBP).';
-        if (f.size > proofMaxMb * 1024 * 1024) return `Ukuran bukti bayar maksimal ${proofMaxMb} MB.`;
+        if (!f) return 'Choose a payment proof photo/screenshot first.';
+        if (!OK_TYPES.includes(f.type)) return 'Payment proof must be an image (JPG, PNG, or WEBP).';
+        if (f.size > proofMaxMb * 1024 * 1024) return `Payment proof must be at most ${proofMaxMb} MB.`;
         return null;
       };
 
@@ -1450,7 +1494,7 @@
       payDialog.querySelectorAll('[data-copy-number]').forEach((btn) => btn.addEventListener('click', async () => {
         const num = btn.closest('.pay-account-row')?.querySelector('.pay-number')?.textContent.trim() || '';
         if (!num) return;
-        try { await navigator.clipboard.writeText(num); toast(`${num} disalin.`); } catch { toast(num); }
+        try { await navigator.clipboard.writeText(num); toast(`${num} copied.`); } catch { toast(num); }
       }));
 
       proofForm.addEventListener('submit', async (e) => {
@@ -1459,12 +1503,12 @@
         if (err) return toast(err, 'error');
         submit.disabled = true;
         const label = submit.textContent;
-        submit.textContent = 'Mengirim…';
+        submit.textContent = 'Sending…';
         try {
           const res = await fetch(proofForm.action, { method: 'POST', body: new FormData(proofForm), headers: { Accept: 'application/json' } });
           if (res.status === 401) { window.location.href = '/login'; return; }
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.error || 'Upload bukti bayar gagal.');
+          if (!res.ok) throw new Error(data.error || 'Payment proof upload failed.');
           toast(data.message);
           resetProof();
           await loadPay();

@@ -75,7 +75,7 @@ async function queue(orderId) {
       { returnDocument: 'after' }
     );
     if (held) {
-      log(`order ${held.code || held._id} masih dipegang server, job baru dikirim setelah job berjalan benar-benar selesai (${held.clicks || 0}/${held.target})`);
+      log(`order ${held.code || held._id} is still held by a server, a new job will be sent once the running job has fully finished (${held.clicks || 0}/${held.target})`);
       notify(held);
       kick();
       return held;
@@ -92,7 +92,7 @@ async function queue(orderId) {
   );
   if (order) {
     idleSince.delete(String(order._id));
-    log(`order ${order.code || order._id} diantrekan (${order.clicks || 0}/${order.target})`);
+    log(`order ${order.code || order._id} queued (${order.clicks || 0}/${order.target})`);
     notify(order);
     kick();
   }
@@ -132,7 +132,7 @@ async function remainingOf(server, { fresh = false } = {}) {
     entry = {
       count,
       inProgress: serverApi.inProgressCount(data),
-      error: count === null ? 'Jumlah remaining tidak terbaca dari /api/remaining?list=0.' : '',
+      error: count === null ? 'Could not read the remaining count from /api/remaining?list=0.' : '',
     };
   } catch (err) {
     entry = { count: null, inProgress: null, error: err.message, unreachable: true };
@@ -163,8 +163,8 @@ async function reviewHeld(serversById) {
 
     if (!server) {
       // Server sudah dihapus: antrekan lagi ke server lain
-      await requeue(order, 'Server tujuan dihapus.', { release: true });
-      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id}: server tujuan dihapus (${order.clicks || 0}/${order.target}), kirim ke server lain`);
+      await requeue(order, 'Target server was deleted.', { release: true });
+      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id}: target server deleted (${order.clicks || 0}/${order.target}), sending to another server`);
       continue;
     }
     if (order.dispatch.status === 'sending' || age < GRACE_MS) {
@@ -201,21 +201,21 @@ async function reviewHeld(serversById) {
     idleSince.delete(oid);
 
     // Job benar-benar selesai, order belum mencapai target
-    const how = state === 'finished' ? 'menurut /api/jobs' : `server diam ${Math.round(need / 60000)} menit`;
+    const how = state === 'finished' ? 'per /api/jobs' : `server idle for ${Math.round(need / 60000)} min`;
     if (order.dispatch.resend) {
       await requeue(order, '');
-      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} selesai di ${server.name} (${how}, ${clicks}/${order.target}), kirim job baru sesuai permintaan`);
+      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} finished on ${server.name} (${how}, ${clicks}/${order.target}), sending a new job as requested`);
     } else {
       await Order.updateOne(
         { _id: order._id, 'dispatch.status': 'sent', 'dispatch.resend': { $ne: true } },
         {
           $set: {
             'dispatch.status': 'done',
-            'dispatch.lastError': `Job${order.dispatch.jobId ? ` ${order.dispatch.jobId}` : ''} selesai di ${server.name} dengan progres ${clicks}/${order.target}. Klik Kirim ulang untuk mengirim job baru.`,
+            'dispatch.lastError': `Job${order.dispatch.jobId ? ` ${order.dispatch.jobId}` : ''} finished on ${server.name} with progress ${clicks}/${order.target}. Click Resend to send a new job.`,
           },
         }
       );
-      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} selesai di ${server.name} (${how}, ${clicks}/${order.target}), tidak dikirim ulang otomatis`);
+      log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id} finished on ${server.name} (${how}, ${clicks}/${order.target}), not resent automatically`);
       notify(order);
     }
   }
@@ -266,7 +266,7 @@ async function cycle() {
     if (assigned && !serversById.has(assigned)) {
       // Server tetapnya sudah dihapus: boleh ke server lain
       await Order.updateOne({ _id: order._id, 'dispatch.status': 'queued' }, { $set: { 'dispatch.assignedServer': null } });
-      log(`order ${order.code || order._id}: server tetapnya dihapus, boleh dikirim ke server lain`);
+      log(`order ${order.code || order._id}: its assigned server was deleted, may be sent to another server`);
       assigned = '';
     }
     let c;
@@ -315,7 +315,7 @@ async function cycle() {
         { returnDocument: 'after' }
       );
       remainingCache.delete(sid);
-      log(`order ${claimed.code || claimed._id} -> ${c.server.name}${updated?.dispatch?.jobId ? ` (job ${updated.dispatch.jobId})` : ''}, count ${count}, kirim ke-${updated?.dispatch?.sends || 1}, progres ${claimed.clicks || 0}/${claimed.target}`);
+      log(`order ${claimed.code || claimed._id} -> ${c.server.name}${updated?.dispatch?.jobId ? ` (job ${updated.dispatch.jobId})` : ''}, count ${count}, send #${updated?.dispatch?.sends || 1}, progress ${claimed.clicks || 0}/${claimed.target}`);
       notify(claimed);
     } catch (err) {
       // Gagal: kembalikan ke antrean, server ini istirahat sebentar, coba server lain
@@ -327,7 +327,7 @@ async function cycle() {
         }
       );
       cooldown.set(sid, { until: Date.now() + COOLDOWN_MS, error: err.message });
-      log(`gagal kirim order ${claimed.code || claimed._id} ke ${c.server.name}: ${err.message}`);
+      log(`failed to send order ${claimed.code || claimed._id} to ${c.server.name}: ${err.message}`);
       notify(claimed);
     }
   }
@@ -378,7 +378,7 @@ async function start() {
   started = true;
   // Pengiriman yang terputus saat aplikasi mati: antrekan lagi
   const { modifiedCount } = await Order.updateMany({ 'dispatch.status': 'sending' }, { $set: { 'dispatch.status': 'queued', 'dispatch.server': null } });
-  if (modifiedCount) log(`${modifiedCount} order yang sedang dikirim saat aplikasi berhenti diantrekan ulang`);
+  if (modifiedCount) log(`${modifiedCount} orders that were being sent when the app stopped have been requeued`);
   // Job yang baru dikirim sebelum aplikasi restart: servernya tetap dianggap sibuk selama GRACE_MS
   const recent = await Order.find({ 'dispatch.sentAt': { $gte: new Date(Date.now() - GRACE_MS) } }).select('dispatch.server dispatch.sentAt');
   recent.forEach((o) => {

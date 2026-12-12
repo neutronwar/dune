@@ -21,8 +21,8 @@ const wantsJson = (req) => (req.get('Accept') || '').includes('application/json'
 
 function requireAuth(req, res, next) {
   if (!req.user) {
-    if (wantsJson(req)) return res.status(401).json({ ok: false, error: 'Sesi berakhir, silakan masuk lagi.' });
-    req.flash('error', 'Silakan masuk terlebih dahulu.');
+    if (wantsJson(req)) return res.status(401).json({ ok: false, error: 'Session expired, please sign in again.' });
+    req.flash('error', 'Please sign in first.');
     return res.redirect('/login');
   }
   next();
@@ -30,16 +30,16 @@ function requireAuth(req, res, next) {
 
 function requireAdmin(req, res, next) {
   if (!req.user) {
-    if (wantsJson(req)) return res.status(401).json({ ok: false, error: 'Sesi berakhir, silakan masuk lagi.' });
-    req.flash('error', 'Silakan masuk sebagai admin.');
+    if (wantsJson(req)) return res.status(401).json({ ok: false, error: 'Session expired, please sign in again.' });
+    req.flash('error', 'Please sign in as an admin.');
     return res.redirect('/login');
   }
   if (req.user.role !== 'admin') {
-    if (wantsJson(req)) return res.status(403).json({ ok: false, error: 'Khusus admin.' });
+    if (wantsJson(req)) return res.status(403).json({ ok: false, error: 'Admins only.' });
     return res.status(403).render('error', {
-      title: 'Akses ditolak',
+      title: 'Access denied',
       status: 403,
-      message: 'Halaman ini hanya untuk admin.',
+      message: 'This page is for admins only.',
     });
   }
   next();

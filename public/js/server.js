@@ -12,10 +12,10 @@
       headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
       body: body ? new URLSearchParams(body) : undefined,
     });
-    if (res.status === 401) { window.location.href = '/login'; throw new Error('Sesi berakhir.'); }
+    if (res.status === 401) { window.location.href = '/login'; throw new Error('Session expired.'); }
     let data = {};
     try { data = await res.json(); } catch { /* bukan JSON */ }
-    if (!res.ok) throw Object.assign(new Error(data.error || `Terjadi kesalahan (HTTP ${res.status}).`), { status: res.status, data });
+    if (!res.ok) throw Object.assign(new Error(data.error || `Something went wrong (HTTP ${res.status}).`), { status: res.status, data });
     return data;
   }
 
@@ -41,7 +41,7 @@
   // Teks satu nilai sederhana
   function fmt(v, key = '') {
     if (v === null || v === undefined || v === '') return '–';
-    if (typeof v === 'boolean') return v ? 'Ya' : 'Tidak';
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
     if (typeof v === 'number') return /id$/i.test(key) ? String(v) : v.toLocaleString('id-ID');
     if (typeof v === 'string' && ISO_DATE.test(v) && !Number.isNaN(Date.parse(v))) {
       return new Date(v).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -66,19 +66,19 @@
    * - array nilai -> chip
    */
   function renderData(data, opts = {}, depth = 0) {
-    if (data === null || data === undefined || data === '') return h('p', { class: 'muted', text: 'Kosong.' });
+    if (data === null || data === undefined || data === '') return h('p', { class: 'muted', text: 'Empty.' });
     if (isPrim(data)) return h('pre', { class: 'json-raw', text: String(data) });
     if (depth > 3) return h('pre', { class: 'json-raw', text: JSON.stringify(data, null, 2) });
 
     if (Array.isArray(data)) {
-      if (!data.length) return h('p', { class: 'muted', text: 'Kosong (0 item).' });
+      if (!data.length) return h('p', { class: 'muted', text: 'Empty (0 items).' });
       if (data.every(isObj)) return renderTable(data, opts);
       if (data.every(isPrim)) return h('div', { class: 'chips' }, data.map((v) => h('span', { class: 'chip', text: fmt(v) })));
       return h('div', { class: 'data-list' }, data.map((v) => renderData(v, opts, depth + 1)));
     }
 
     const entries = Object.entries(data);
-    if (!entries.length) return h('p', { class: 'muted', text: 'Kosong.' });
+    if (!entries.length) return h('p', { class: 'muted', text: 'Empty.' });
     const simple = entries.filter(([, v]) => isPrim(v) || (Array.isArray(v) && v.every(isPrim) && v.length <= 10));
     const complex = entries.filter((e) => !simple.includes(e));
     const wrap = h('div', { class: 'data-block' });
@@ -110,8 +110,8 @@
           : null) : null))));
     const box = h('div', { class: 'data-table-wrap' }, table);
     const notes = [];
-    if (rows.length > LIMIT) notes.push(`Menampilkan ${LIMIT} dari ${rows.length.toLocaleString('id-ID')} baris.`);
-    if (cols.length > shown.length) notes.push(`${cols.length - shown.length} kolom lain ada di JSON.`);
+    if (rows.length > LIMIT) notes.push(`Showing ${LIMIT} of ${rows.length.toLocaleString('id-ID')} rows.`);
+    if (cols.length > shown.length) notes.push(`${cols.length - shown.length} more columns in the JSON.`);
     if (notes.length) box.append(h('p', { class: 'muted small', text: notes.join(' ') }));
     return box;
   }
@@ -119,7 +119,7 @@
   // Data + tombol "Lihat JSON"
   const withRaw = (data, opts) => h('div', {},
     renderData(data, opts),
-    h('details', { class: 'json-details' }, h('summary', { text: 'Lihat JSON' }), h('pre', { class: 'json-raw', text: JSON.stringify(data, null, 2) })));
+    h('details', { class: 'json-details' }, h('summary', { text: 'View JSON' }), h('pre', { class: 'json-raw', text: JSON.stringify(data, null, 2) })));
 
   // Ringkasan singkat (chip) untuk tabel daftar server
   function summarize(data, max = 6) {
@@ -129,10 +129,10 @@
     const out = [];
     Object.entries(data).forEach(([k, v]) => {
       if (isPrim(v)) out.push([k, v]);
-      else if (Array.isArray(v)) out.push([k, `${v.length} item`]);
+      else if (Array.isArray(v)) out.push([k, `${v.length} items`]);
       else Object.entries(v).forEach(([k2, v2]) => { if (isPrim(v2)) out.push([`${k}.${k2}`, v2]); });
     });
-    return out.length > max ? [...out.slice(0, max), ['', `+${out.length - max} lainnya`]] : out;
+    return out.length > max ? [...out.slice(0, max), ['', `+${out.length - max} more`]] : out;
   }
   const chips = (data) => {
     const items = summarize(data);
@@ -167,7 +167,7 @@
       document.execCommand('copy');
       ta.remove();
     }
-    toast('Link webhook disalin.');
+    toast('Webhook link copied.');
   }
 
   /* --------------------------- Halaman: daftar --------------------------- */
@@ -185,27 +185,27 @@
     let editing = null;
 
     const statusCell = (c) => {
-      if (!c) return h('span', { class: 'badge badge-off', text: 'Memeriksa…' });
+      if (!c) return h('span', { class: 'badge badge-off', text: 'Checking…' });
       if (c.ok) return h('div', {}, h('span', { class: 'badge badge-ok', text: 'Online' }), h('br'), h('small', { class: 'muted', text: `${c.latencyMs} ms` }));
       return h('div', { class: 'cell-stack' }, h('span', { class: 'badge badge-danger', text: 'Offline' }), h('br'), h('small', { class: 'error-text', text: c.error }));
     };
 
     // Order yang sedang dipegang server / status penerimaan order
     const orderCell = (s) => {
-      if (!s.autoDispatch) return h('span', { class: 'badge badge-off', text: 'Tidak menerima order' });
+      if (!s.autoDispatch) return h('span', { class: 'badge badge-off', text: 'Not accepting orders' });
       const o = s.order;
       if (o) {
         return h('div', { class: 'cell-stack' },
-          h('span', { class: 'badge badge-processing', text: o.dispatchStatus === 'sending' ? 'Mengirim…' : 'Memproses' }), h('br'),
+          h('span', { class: 'badge badge-processing', text: o.dispatchStatus === 'sending' ? 'Sending…' : 'Processing' }), h('br'),
           h('span', { class: 'code-text', text: o.code || '–' }),
-          h('small', { class: 'muted', text: ` ${o.clicks ?? 0}/${o.target ?? 10}${o.jobId ? ` · job ${o.jobId}` : ''}${o.resend ? ' · kirim ulang setelah selesai' : ''}` }));
+          h('small', { class: 'muted', text: ` ${o.clicks ?? 0}/${o.target ?? 10}${o.jobId ? ` · job ${o.jobId}` : ''}${o.resend ? ' · resend after finish' : ''}` }));
       }
-      if (s.cooldown) return h('div', { class: 'cell-stack' }, h('span', { class: 'badge badge-danger', text: 'Gagal kirim' }), h('br'), h('small', { class: 'error-text', text: s.cooldown }));
+      if (s.cooldown) return h('div', { class: 'cell-stack' }, h('span', { class: 'badge badge-danger', text: 'Send failed' }), h('br'), h('small', { class: 'error-text', text: s.cooldown }));
       const c = s.check;
-      if (!c || !c.ok) return h('span', { class: 'muted', text: 'Tidak terjangkau' });
-      if (c && c.ok && c.remainingCount === 0) return h('span', { class: 'badge badge-off', text: 'Remaining habis', title: 'Remaining 0: server ini tetap dikirimi order, tetapi server dengan remaining lebih banyak didahulukan.' });
-      if (c && c.ok && c.remainingCount === null && !c.remainingError) return h('span', { class: 'badge badge-warn', text: 'Remaining tidak terbaca', title: 'Jumlah remaining tidak bisa dibaca dari /api/remaining?list=0, jadi server ini tidak dikirimi order.' });
-      return h('span', { class: 'badge badge-ok', text: 'Siap terima order' });
+      if (!c || !c.ok) return h('span', { class: 'muted', text: 'Unreachable' });
+      if (c && c.ok && c.remainingCount === 0) return h('span', { class: 'badge badge-off', text: 'Remaining empty', title: 'Remaining 0: this server still receives orders, but servers with more remaining go first.' });
+      if (c && c.ok && c.remainingCount === null && !c.remainingError) return h('span', { class: 'badge badge-warn', text: 'Remaining unreadable', title: 'The remaining count could not be read from /api/remaining?list=0, so this server does not receive orders.' });
+      return h('span', { class: 'badge badge-ok', text: 'Ready for orders' });
     };
 
     function renderRows() {
@@ -215,7 +215,7 @@
           h('td', { 'data-label': 'Server' },
             h('a', { href: `/admin/server/${s.id}` }, h('strong', { text: s.name })), h('br'),
             h('small', { class: 'muted', text: s.apiUrl }),
-            s.appId ? [h('br'), h('small', { class: 'code-text', text: s.appId })] : [h('br'), h('small', { class: 'error-text', text: 'App ID belum diisi' })]),
+            s.appId ? [h('br'), h('small', { class: 'code-text', text: s.appId })] : [h('br'), h('small', { class: 'error-text', text: 'App ID not set' })]),
           h('td', { 'data-label': 'Status' }, statusCell(c)),
           h('td', { 'data-label': 'Order' }, c ? orderCell(s) : h('span', { class: 'muted', text: '–' })),
           h('td', { 'data-label': 'Remaining' }, c && c.ok
@@ -223,15 +223,15 @@
               ? h('small', { class: 'error-text', text: c.remainingError })
               : h('div', {}, c.remainingCount !== null ? h('strong', { class: 'remaining-total', text: c.remainingCount.toLocaleString('id-ID') }) : null, chips(c.remaining)))
             : h('span', { class: 'muted', text: '–' })),
-          h('td', { 'data-label': 'Info status' }, c && c.ok ? chips(c.status) : h('span', { class: 'muted', text: '–' })),
+          h('td', { 'data-label': 'Status info' }, c && c.ok ? chips(c.status) : h('span', { class: 'muted', text: '–' })),
           h('td', { class: 'actions' },
             h('a', { href: `/admin/server/${s.id}`, class: 'btn btn-sm', text: 'Detail' }),
-            s.webhookUrl ? h('button', { type: 'button', class: 'btn btn-sm', text: 'Salin webhook', title: `${s.webhookUrl}\nappId: ${s.appId || '(belum diisi)'}`, onclick: async () => {
+            s.webhookUrl ? h('button', { type: 'button', class: 'btn btn-sm', text: 'Copy webhook', title: `${s.webhookUrl}\nappId: ${s.appId || '(not set)'}`, onclick: async () => {
               await copyText(s.webhookUrl);
-              if (s.webhookLocal) toast('Link memakai alamat lokal, server game tidak bisa menjangkaunya. Isi APP_URL dengan alamat publik aplikasi.', 'error');
+              if (s.webhookLocal) toast('The link uses a local address, game servers cannot reach it. Set APP_URL to the app\'s public address.', 'error');
             } }) : null,
             h('button', { type: 'button', class: 'btn btn-sm', text: 'Edit', onclick: () => openForm(s) }),
-            h('button', { type: 'button', class: 'btn btn-sm btn-danger', text: 'Hapus', onclick: () => remove(s) })));
+            h('button', { type: 'button', class: 'btn btn-sm btn-danger', text: 'Delete', onclick: () => remove(s) })));
       }));
       empty.hidden = servers.length > 0;
       tbody.closest('table').hidden = servers.length === 0;
@@ -252,7 +252,7 @@
         data.forEach((s) => { checks[s.id] = s.check; });
         renderRows();
         const off = data.filter((s) => !s.check.ok).length;
-        setLive(true, `Dicek ${new Date().toLocaleTimeString('id-ID')}${off ? ` · ${off} server offline` : ''}`);
+        setLive(true, `Checked ${new Date().toLocaleTimeString('id-ID')}${off ? ` · ${off} server(s) offline` : ''}`);
       } catch (err) {
         setLive(false, err.message);
       } finally {
@@ -264,14 +264,14 @@
       editing = server || null;
       form.reset();
       formError.hidden = true;
-      dialog.querySelector('[data-server-form-title]').textContent = editing ? `Edit ${editing.name}` : 'Tambah server';
+      dialog.querySelector('[data-server-form-title]').textContent = editing ? `Edit ${editing.name}` : 'Add server';
       form.elements.name.value = editing ? editing.name : '';
       form.elements.appId.value = editing ? editing.appId || '' : '';
       form.elements.apiUrl.value = editing ? editing.apiUrl : '';
       form.elements.autoDispatch.checked = editing ? editing.autoDispatch !== false : true;
       const key = form.elements.apiKey;
       key.required = !editing;
-      key.placeholder = editing ? `Kosongkan agar tetap ${editing.keyHint}` : '';
+      key.placeholder = editing ? `Leave blank to keep ${editing.keyHint}` : '';
       dialog.showModal();
       form.elements.name.focus();
     }
@@ -281,7 +281,7 @@
       const btn = form.querySelector('[data-server-submit]');
       const body = { name: form.elements.name.value, appId: form.elements.appId.value, apiUrl: form.elements.apiUrl.value, apiKey: form.elements.apiKey.value, autoDispatch: form.elements.autoDispatch.checked ? 'on' : '' };
       btn.disabled = true;
-      btn.textContent = 'Menyimpan & menguji…';
+      btn.textContent = 'Saving & testing…';
       formError.hidden = true;
       try {
         const r = await api(editing ? 'PUT' : 'POST', editing ? `/admin/server/${editing.id}` : '/admin/server', body);
@@ -297,12 +297,12 @@
         formError.hidden = false;
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Simpan';
+        btn.textContent = 'Save';
       }
     });
 
     async function remove(s) {
-      const ok = await confirmUI({ title: 'Hapus server?', message: `Server ${s.name} akan dihapus dari daftar. Server aslinya tidak terpengaruh.`, tone: 'danger', okText: 'Hapus' });
+      const ok = await confirmUI({ title: 'Delete server?', message: `Server ${s.name} will be removed from the list. The actual server is not affected.`, tone: 'danger', okText: 'Delete' });
       if (!ok) return;
       try {
         toast((await api('DELETE', `/admin/server/${s.id}`)).message);
@@ -351,7 +351,7 @@
     async function openJob(id) {
       jobDialog.querySelector('[data-job-title]').textContent = `#${id}`;
       const body = jobDialog.querySelector('[data-job-body]');
-      body.replaceChildren(h('p', { class: 'muted', text: 'Memuat…' }));
+      body.replaceChildren(h('p', { class: 'muted', text: 'Loading…' }));
       if (!jobDialog.open) jobDialog.showModal();
       try {
         const r = await api('GET', `${base}/jobs/${encodeURIComponent(id)}`);
@@ -372,12 +372,12 @@
 
     // Webhook: log event + ringkasan
     const RESULT = {
-      counted: ['+1 dihitung', 'badge-ok'],
-      no_order: ['Order tidak ada', 'badge-danger'],
-      order_done: ['Order sudah selesai', 'badge-off'],
-      failed: ['Game gagal', 'badge-danger'],
-      ignored: ['Diabaikan', 'badge-off'],
-      duplicate: ['Duplikat', 'badge-off'],
+      counted: ['+1 counted', 'badge-ok'],
+      no_order: ['No order', 'badge-danger'],
+      order_done: ['Order already done', 'badge-off'],
+      failed: ['Game failed', 'badge-danger'],
+      ignored: ['Ignored', 'badge-off'],
+      duplicate: ['Duplicate', 'badge-off'],
     };
     const wh = document.querySelector('[data-webhook]');
     const whUrl = wh.querySelector('[data-webhook-url]');
@@ -386,10 +386,10 @@
     // Asal request (hanya info, tidak diverifikasi): IP; detail header di tooltip
     const sourceTitle = (s) => [
       s.userAgent && `User-Agent: ${s.userAgent}`,
-      s.country && `Negara: ${s.country}`,
+      s.country && `Country: ${s.country}`,
       s.cfIp && `CF-Connecting-IP: ${s.cfIp}`,
       s.forwardedFor && `X-Forwarded-For: ${s.forwardedFor}`,
-      s.remoteAddress && s.remoteAddress !== s.ip && `Koneksi dari: ${s.remoteAddress}`,
+      s.remoteAddress && s.remoteAddress !== s.ip && `Connection from: ${s.remoteAddress}`,
     ].filter(Boolean).join('\n');
     function sourceCell(s) {
       if (!s || !s.ip) return h('span', { class: 'muted', text: '–' });
@@ -405,9 +405,9 @@
     }
     function renderSources(list) {
       const box = wh.querySelector('[data-webhook-sources]');
-      box.replaceChildren(...(list.length ? [h('span', { class: 'muted small', text: 'Sumber 24 jam:' }), ...list.map((s) =>
+      box.replaceChildren(...(list.length ? [h('span', { class: 'muted small', text: 'Sources (24h):' }), ...list.map((s) =>
         h('span', { class: 'chip', title: sourceTitle(s) || '' },
-          h('b', { class: 'code-text', text: s.ip || '(tanpa IP)' }),
+          h('b', { class: 'code-text', text: s.ip || '(no IP)' }),
           h('span', { class: 'muted', text: ` · ${s.count.toLocaleString('id-ID')} event` })))] : []));
     }
 
@@ -417,30 +417,30 @@
         const r = await api('GET', `${base}/webhook-events`);
         const stats = Object.entries(RESULT).filter(([k]) => r.last24h[k]).map(([k, [label]]) =>
           h('span', { class: 'chip' }, h('span', { class: 'muted', text: `${label} ` }), h('b', { text: r.last24h[k].toLocaleString('id-ID') })));
-        wh.querySelector('[data-webhook-stats]').replaceChildren(...(stats.length ? [h('span', { class: 'muted small', text: '24 jam terakhir:' }), ...stats] : []));
+        wh.querySelector('[data-webhook-stats]').replaceChildren(...(stats.length ? [h('span', { class: 'muted small', text: 'Last 24 hours:' }), ...stats] : []));
         renderSources(r.sources);
-        wh.querySelector('[data-webhook-meta]').textContent = r.lastAt ? `event terakhir ${timeShort(r.lastAt)}` : 'belum ada event';
+        wh.querySelector('[data-webhook-meta]').textContent = r.lastAt ? `last event ${timeShort(r.lastAt)}` : 'no events yet';
         if (!r.data.length) {
-          box.replaceChildren(h('p', { class: 'muted', text: 'Belum ada event masuk. Setelah URL webhook dan appId dipasang di server, hasil game akan tampil di sini.' }));
+          box.replaceChildren(h('p', { class: 'muted', text: 'No events received yet. Once the webhook URL and appId are set on the server, game results will appear here.' }));
           return;
         }
         box.replaceChildren(h('div', { class: 'data-table-wrap' }, h('table', { class: 'table data-table' },
-          h('thead', {}, h('tr', {}, ['Waktu', 'Sumber', 'IGG ID', 'Code', 'Gems', 'Marks', 'Sisa main', 'Hasil', 'Progres'].map((t) => h('th', { text: t })))),
+          h('thead', {}, h('tr', {}, ['Time', 'Source', 'IGG ID', 'Code', 'Gems', 'Marks', 'Plays left', 'Result', 'Progress'].map((t) => h('th', { text: t })))),
           h('tbody', {}, r.data.map((e) => {
             const [label, cls] = RESULT[e.result] || [e.result, 'badge-off'];
             return h('tr', { title: e.text || '' },
-              h('td', { 'data-label': 'Waktu', class: 'nowrap', text: timeShort(e.eventTime || e.at) }),
-              h('td', { 'data-label': 'Sumber' }, sourceCell(e.source),
-                e.host || e.appVersion ? h('div', { class: 'muted small', title: 'PC · versi aplikasi', text: [e.host, e.appVersion ? `v${e.appVersion}` : ''].filter(Boolean).join(' · ') }) : null),
+              h('td', { 'data-label': 'Time', class: 'nowrap', text: timeShort(e.eventTime || e.at) }),
+              h('td', { 'data-label': 'Source' }, sourceCell(e.source),
+                e.host || e.appVersion ? h('div', { class: 'muted small', title: 'PC · app version', text: [e.host, e.appVersion ? `v${e.appVersion}` : ''].filter(Boolean).join(' · ') }) : null),
               h('td', { 'data-label': 'IGG ID', text: e.iggId || '–' }),
               h('td', { 'data-label': 'Code' }, h('span', { class: 'code-text', text: e.urlCode || '–' })),
               h('td', { 'data-label': 'Gems' }, gainCell(e.gems, e.totalGems)),
               h('td', { 'data-label': 'Marks' }, gainCell(e.marks, e.allMarks)),
-              h('td', { 'data-label': 'Sisa main', text: e.playsLeft == null ? '–' : e.playsLeft.toLocaleString('id-ID') }),
-              h('td', { 'data-label': 'Hasil' }, h('span', { class: `badge ${cls}`, text: label }),
+              h('td', { 'data-label': 'Plays left', text: e.playsLeft == null ? '–' : e.playsLeft.toLocaleString('id-ID') }),
+              h('td', { 'data-label': 'Result' }, h('span', { class: `badge ${cls}`, text: label }),
                 e.resultCode ? h('small', { class: 'muted', text: ` ${e.message || `code ${e.resultCode}`}` }) : null,
                 e.result === 'ignored' && e.event ? h('small', { class: 'muted', text: ` ${e.event}` }) : null),
-              h('td', { 'data-label': 'Progres', text: e.progress || '–' }));
+              h('td', { 'data-label': 'Progress', text: e.progress || '–' }));
           })))));
       } catch (err) {
         box.replaceChildren(h('div', { class: 'alert alert-error', text: err.message }));

@@ -1,8 +1,8 @@
 const STATUS_LABEL = {
-  pending: 'Menunggu',
-  processing: 'Diproses',
-  completed: 'Selesai',
-  cancelled: 'Dibatalkan',
+  pending: 'Pending',
+  processing: 'Processing',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
 };
 
 function initials(name = '') {
@@ -38,7 +38,7 @@ function normalizeLink(raw) {
   return url.toString();
 }
 
-function notFound(message = 'Data tidak ditemukan.') {
+function notFound(message = 'Data not found.') {
   return Object.assign(new Error(message), { status: 404 });
 }
 

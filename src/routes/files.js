@@ -68,9 +68,9 @@ function reply(req, res, { ok = true, status, message, data = {} }) {
 
 const uploadError = (err) => {
   if (err instanceof multer.MulterError) {
-    if (err.code === 'LIMIT_FILE_SIZE') return `Ukuran file maksimal ${DIRECT_MAX_MB} MB (aktifkan JavaScript untuk upload file besar).`;
-    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return `Maksimal ${MAX_FILES} file sekali upload.`;
-    return 'Upload gagal: data tidak valid.';
+    if (err.code === 'LIMIT_FILE_SIZE') return `Maximum file size is ${DIRECT_MAX_MB} MB (enable JavaScript to upload large files).`;
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE') return `At most ${MAX_FILES} files per upload.`;
+    return 'Upload failed: invalid data.';
   }
   return null;
 };
@@ -122,7 +122,7 @@ router.post('/', (req, res, next) => {
       if (!message) return next(err);
       return reply(req, res, { ok: false, status: 413, message });
     }
-    if (!files.length) return reply(req, res, { ok: false, status: 422, message: 'Pilih minimal satu file.' });
+    if (!files.length) return reply(req, res, { ok: false, status: 422, message: 'Choose at least one file.' });
 
     try {
       const docs = await File.insertMany(
@@ -135,7 +135,7 @@ router.post('/', (req, res, next) => {
         }))
       );
       publishFile('created');
-      const message = docs.length === 1 ? `File "${docs[0].originalName}" berhasil diupload.` : `${docs.length} file berhasil diupload.`;
+      const message = docs.length === 1 ? `File "${docs[0].originalName}" uploaded.` : `${docs.length} files uploaded.`;
       reply(req, res, { status: 201, message, data: { files: docs.map((d) => fileRow({ ...d.toObject(), uploadedBy: req.user })) } });
     } catch (e) {
       await Promise.all(files.map((f) => removeFromDisk(f.filename)));
@@ -162,12 +162,12 @@ async function removeUpload(id) {
 // Ambil sesi upload milik admin ini; lempar 404 jika tidak ada/kedaluwarsa
 async function loadUpload(req) {
   const { id } = req.params;
-  if (!UUID_RE.test(id)) throw notFound('Sesi upload tidak ditemukan.');
+  if (!UUID_RE.test(id)) throw notFound('Upload session not found.');
   let meta;
-  try { meta = JSON.parse(await fs.promises.readFile(metaPath(id), 'utf8')); } catch { throw notFound('Sesi upload tidak ditemukan atau sudah kedaluwarsa.'); }
-  if (meta.user !== String(req.user._id)) throw notFound('Sesi upload tidak ditemukan.');
+  try { meta = JSON.parse(await fs.promises.readFile(metaPath(id), 'utf8')); } catch { throw notFound('Upload session not found or expired.'); }
+  if (meta.user !== String(req.user._id)) throw notFound('Upload session not found.');
   const received = await sizeOnDisk(partPath(id));
-  if (received === null) throw notFound('Sesi upload tidak ditemukan.');
+  if (received === null) throw notFound('Upload session not found.');
   return { id, meta, received };
 }
 
@@ -175,8 +175,8 @@ async function loadUpload(req) {
 router.post('/uploads', async (req, res) => {
   const name = cleanName(req.body.name);
   const size = Number(req.body.size);
-  if (!Number.isSafeInteger(size) || size < 0) return res.status(422).json({ ok: false, error: 'Ukuran file tidak valid.' });
-  if (size > MAX_MB * MB) return res.status(413).json({ ok: false, error: `"${name}" melebihi batas ${MAX_MB} MB.` });
+  if (!Number.isSafeInteger(size) || size < 0) return res.status(422).json({ ok: false, error: 'Invalid file size.' });
+  if (size > MAX_MB * MB) return res.status(413).json({ ok: false, error: `"${name}" exceeds the ${MAX_MB} MB limit.` });
 
   const id = crypto.randomUUID();
   const meta = {
@@ -204,9 +204,9 @@ router.put('/uploads/:id', async (req, res) => {
   const maxBytes = Math.min(CHUNK_MB * MB, meta.size - received); // tidak boleh lebih dari potongan / sisa file
 
   // Offset harus tepat di akhir data yang sudah diterima; jika tidak, beri tahu posisi yang benar
-  if (offset !== received) return res.status(409).json({ ok: false, error: 'Posisi potongan tidak sesuai.', received });
-  if (Number(req.get('Content-Length')) > maxBytes) return res.status(413).json({ ok: false, error: 'Potongan terlalu besar.', received });
-  if (writing.has(id)) return res.status(409).json({ ok: false, error: 'Potongan lain sedang diproses.', received });
+  if (offset !== received) return res.status(409).json({ ok: false, error: 'Chunk offset mismatch.', received });
+  if (Number(req.get('Content-Length')) > maxBytes) return res.status(413).json({ ok: false, error: 'Chunk too large.', received });
+  if (writing.has(id)) return res.status(409).json({ ok: false, error: 'Another chunk is being processed.', received });
 
   writing.add(id);
   let tooBig = false;
@@ -215,7 +215,7 @@ router.put('/uploads/:id', async (req, res) => {
     const limit = new Transform({
       transform(buf, enc, cb) {
         bytes += buf.length;
-        if (bytes > maxBytes) { tooBig = true; return cb(new Error('Potongan terlalu besar.')); }
+        if (bytes > maxBytes) { tooBig = true; return cb(new Error('Chunk too large.')); }
         cb(null, buf);
       },
     });
@@ -223,11 +223,11 @@ router.put('/uploads/:id', async (req, res) => {
   } catch {
     if (tooBig) { // data melebihi batas: buang seluruh upload agar file tidak rusak
       await removeUpload(id);
-      return res.status(413).json({ ok: false, error: 'Potongan terlalu besar. Upload dibatalkan.' });
+      return res.status(413).json({ ok: false, error: 'Chunk too large. Upload cancelled.' });
     }
     // Koneksi putus di tengah potongan: data parsial tetap tersimpan, klien melanjutkan dari 'received'
     if (!res.headersSent && !req.destroyed) {
-      return res.status(400).json({ ok: false, error: 'Potongan gagal diterima.', received: await sizeOnDisk(partPath(id)) });
+      return res.status(400).json({ ok: false, error: 'Failed to receive chunk.', received: await sizeOnDisk(partPath(id)) });
     }
     return;
   } finally {
@@ -237,7 +237,7 @@ router.put('/uploads/:id', async (req, res) => {
   const now = await sizeOnDisk(partPath(id));
   if (now > meta.size) { // tidak seharusnya terjadi; batalkan agar file tidak rusak
     await removeUpload(id);
-    return res.status(422).json({ ok: false, error: 'Data melebihi ukuran file. Upload dibatalkan.' });
+    return res.status(422).json({ ok: false, error: 'Data exceeds the file size. Upload cancelled.' });
   }
   res.json({ ok: true, received: now, size: meta.size });
 });
@@ -245,9 +245,9 @@ router.put('/uploads/:id', async (req, res) => {
 // 3) Selesai: pindahkan file ke penyimpanan & catat di database
 router.post('/uploads/:id/complete', async (req, res) => {
   const { id, meta, received } = await loadUpload(req);
-  if (writing.has(id)) return res.status(409).json({ ok: false, error: 'Potongan masih diproses.', received });
+  if (writing.has(id)) return res.status(409).json({ ok: false, error: 'Chunk is still being processed.', received });
   if (received !== meta.size) {
-    return res.status(409).json({ ok: false, error: `Upload belum lengkap (${received} dari ${meta.size} byte).`, received });
+    return res.status(409).json({ ok: false, error: `Upload incomplete (${received} of ${meta.size} bytes).`, received });
   }
 
   const storedName = crypto.randomUUID();
@@ -263,7 +263,7 @@ router.post('/uploads/:id/complete', async (req, res) => {
   publishFile('created');
   res.status(201).json({
     ok: true,
-    message: `File "${doc.originalName}" berhasil diupload.`,
+    message: `File "${doc.originalName}" uploaded.`,
     file: fileRow({ ...doc.toObject(), uploadedBy: req.user }),
   });
 });
@@ -271,9 +271,9 @@ router.post('/uploads/:id/complete', async (req, res) => {
 // Batalkan upload yang belum selesai
 router.delete('/uploads/:id', async (req, res) => {
   const { id } = await loadUpload(req);
-  if (writing.has(id)) return res.status(409).json({ ok: false, error: 'Potongan masih diproses, coba lagi.' });
+  if (writing.has(id)) return res.status(409).json({ ok: false, error: 'Chunk is still being processed, try again.' });
   await removeUpload(id);
-  res.json({ ok: true, message: 'Upload dibatalkan.' });
+  res.json({ ok: true, message: 'Upload cancelled.' });
 });
 
 // Bersihkan potongan upload yang ditinggalkan (lebih dari 24 jam)
@@ -297,11 +297,11 @@ setInterval(cleanStaleUploads, 60 * 60 * 1000).unref();
 
 router.get('/:id/download', async (req, res) => {
   const file = await File.findById(req.params.id);
-  if (!file) throw notFound('File tidak ditemukan.');
+  if (!file) throw notFound('File not found.');
   try {
     await fs.promises.access(diskPath(file));
   } catch {
-    throw notFound('File tidak ada di server (mungkin sudah dihapus dari disk).');
+    throw notFound('File is missing on the server (it may have been deleted from disk).');
   }
 
   res.set('X-Content-Type-Options', 'nosniff');
@@ -321,10 +321,10 @@ router.get('/:id/download', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   const file = await File.findByIdAndDelete(req.params.id);
-  if (!file) throw notFound('File tidak ditemukan.');
+  if (!file) throw notFound('File not found.');
   await removeFromDisk(file.storedName);
   publishFile('deleted', file._id);
-  reply(req, res, { message: `File "${file.originalName}" berhasil dihapus.` });
+  reply(req, res, { message: `File "${file.originalName}" deleted.` });
 });
 
 module.exports = router;

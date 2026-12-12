@@ -6,7 +6,7 @@ const { removeProof } = require('../utils/proofs');
 const { requireAdmin } = require('../middleware/auth');
 const mongoose = require('mongoose');
 const { escapeRegex, notFound, safeRedirect, codeFromSearch, normalizeLink } = require('../utils/helpers');
-const { publishOrder, publishUser, orderPayload } = require('../realtime');
+const { publish, publishOrder, publishUser, orderPayload } = require('../realtime');
 const { CURRENCY_CODES, roundMoney, priceOf, amountFor } = require('../utils/money');
 const dispatcher = require('../dispatcher');
 
@@ -51,7 +51,7 @@ const orderRow = (o) => ({
   link: o.link,
   code: o.code || null,
   createdAt: o.createdAt,
-  user: o.user && o.user.name ? { name: o.user.name, username: o.user.username } : null,
+  user: o.user && o.user.name ? { id: String(o.user._id), name: o.user.name, username: o.user.username } : null,
   // Pengiriman ke server API (menu Server)
   dispatch: o.dispatch
     ? {
@@ -133,7 +133,7 @@ async function dashboardData(selfId) {
 
 router.get('/', async (req, res) => {
   const { stats } = await dashboardData(req.user._id);
-  res.render('admin/dashboard', { title: 'Dashboard Admin', stats });
+  res.render('admin/dashboard', { title: 'Admin Dashboard', stats });
 });
 
 router.get('/api/dashboard', async (req, res) => {
@@ -156,21 +156,21 @@ function parseUserForm(body, { isNew }) {
   let priceError = null;
   if (rawPrice) {
     const num = Number(data.currency === 'IDR' ? rawPrice.replace(/[.,]/g, '') : rawPrice.replace(',', '.'));
-    if (!Number.isFinite(num) || num < 0 || num > 1e9) priceError = 'Harga per order tidak valid.';
+    if (!Number.isFinite(num) || num < 0 || num > 1e9) priceError = 'Invalid price per order.';
     else data.price = roundMoney(num, data.currency);
   }
   const password = String(body.password || '');
   let error = null;
   if (priceError) error = priceError;
-  else if (data.name.length < 2) error = 'Nama minimal 2 karakter.';
+  else if (data.name.length < 2) error = 'Name must be at least 2 characters.';
   else if (User.usernameError(data.username)) error = User.usernameError(data.username);
-  else if ((isNew || password) && password.length < 6) error = 'Password minimal 6 karakter.';
+  else if ((isNew || password) && password.length < 6) error = 'Password must be at least 6 characters.';
   return { data, password, error };
 }
 
 router.get('/users', (req, res) => {
   const role = ['user', 'admin'].includes(req.query.role) ? req.query.role : '';
-  res.render('admin/users/index', { title: 'Kelola Users', role });
+  res.render('admin/users/index', { title: 'Manage Users', role });
 });
 
 router.get('/api/users', async (req, res) => {
@@ -200,19 +200,19 @@ router.get('/api/users', async (req, res) => {
 });
 
 router.get('/users/new', (req, res) => {
-  res.render('admin/users/form', { title: 'Tambah User', user: { role: 'user', isActive: true }, isNew: true });
+  res.render('admin/users/form', { title: 'Add User', user: { role: 'user', isActive: true }, isNew: true });
 });
 
 router.post('/users', async (req, res) => {
   const { data, password, error } = parseUserForm(req.body, { isNew: true });
-  const fail = (msg) => res.status(422).render('admin/users/form', { title: 'Tambah User', user: data, isNew: true, error: msg });
+  const fail = (msg) => res.status(422).render('admin/users/form', { title: 'Add User', user: data, isNew: true, error: msg });
 
   if (error) return fail(error);
-  if (await User.exists({ username: data.username })) return fail(`Username "${data.username}" sudah dipakai.`);
+  if (await User.exists({ username: data.username })) return fail(`Username "${data.username}" is already taken.`);
 
   const user = await User.create({ ...data, password });
   publishUser('created', user._id);
-  req.flash('success', `User ${data.name} berhasil ditambahkan.`);
+  req.flash('success', `User ${data.name} has been added.`);
   res.redirect('/admin/users');
 });
 
@@ -232,16 +232,16 @@ router.put('/users/:id', async (req, res) => {
 
   if (error) return fail(error);
   const isSelf = user._id.equals(req.user._id);
-  if (isSelf && data.role !== 'admin') return fail('Anda tidak dapat menurunkan role akun Anda sendiri.');
-  if (isSelf && !data.isActive) return fail('Anda tidak dapat menonaktifkan akun Anda sendiri.');
-  if (await User.exists({ username: data.username, _id: { $ne: user._id } })) return fail(`Username "${data.username}" sudah dipakai user lain.`);
+  if (isSelf && data.role !== 'admin') return fail('You cannot downgrade the role of your own account.');
+  if (isSelf && !data.isActive) return fail('You cannot deactivate your own account.');
+  if (await User.exists({ username: data.username, _id: { $ne: user._id } })) return fail(`Username "${data.username}" is already taken by another user.`);
 
   Object.assign(user, data);
   if (password) user.password = password;
   await user.save();
   publishUser('updated', user._id);
 
-  req.flash('success', `Data ${user.name} berhasil diperbarui.`);
+  req.flash('success', `${user.name} has been updated.`);
   res.redirect('/admin/users');
 });
 
@@ -249,26 +249,26 @@ router.patch('/users/:id/toggle', async (req, res) => {
   const user = await User.findById(req.params.id);
   if (!user) throw notFound();
   if (user._id.equals(req.user._id)) {
-    return reply(req, res, { ok: false, message: 'Anda tidak dapat menonaktifkan akun Anda sendiri.', redirect: '/admin/users' });
+    return reply(req, res, { ok: false, message: 'You cannot deactivate your own account.', redirect: '/admin/users' });
   }
   user.isActive = !user.isActive;
   await user.save();
   publishUser('updated', user._id);
-  reply(req, res, { message: `${user.name} sekarang ${user.isActive ? 'aktif' : 'nonaktif'}.`, redirect: '/admin/users' });
+  reply(req, res, { message: `${user.name} is now ${user.isActive ? 'active' : 'inactive'}.`, redirect: '/admin/users' });
 });
 
 router.delete('/users/:id', async (req, res) => {
   const user = await User.findById(req.params.id);
   if (!user) throw notFound();
   if (user._id.equals(req.user._id)) {
-    return reply(req, res, { ok: false, message: 'Anda tidak dapat menghapus akun Anda sendiri.', redirect: '/admin/users' });
+    return reply(req, res, { ok: false, message: 'You cannot delete your own account.', redirect: '/admin/users' });
   }
   const payments = await Payment.find({ user: user._id }).select('proof.storedName');
   await Promise.all([user.deleteOne(), Order.deleteMany({ user: user._id }), Payment.deleteMany({ user: user._id })]);
   await Promise.all(payments.map((p) => removeProof(p.proof?.storedName)));
   publishUser('deleted', user._id);
   publishOrder('bulk', null);
-  reply(req, res, { message: `User ${user.name} beserta order-nya berhasil dihapus.`, redirect: '/admin/users' });
+  reply(req, res, { message: `User ${user.name} and their orders have been deleted.`, redirect: '/admin/users' });
 });
 
 /* -------------------------------- Orders ------------------------------- */
@@ -278,7 +278,7 @@ router.get('/orders', async (req, res) => {
   // Pilihan user untuk form "Tambah order"
   const users = await User.find().sort({ name: 1 }).select('name username role');
   res.render('admin/orders/index', {
-    title: 'Kelola Order',
+    title: 'Manage Orders',
     status,
     users: users.map((u) => ({ id: String(u._id), name: u.name, username: u.username, role: u.role })),
     me: String(req.user._id),
@@ -293,21 +293,21 @@ router.post('/orders', async (req, res) => {
   const back = '/admin/orders';
   const fail = (message, status = 422) => reply(req, res, { ok: false, status, message, redirect: back });
 
-  if (!mongoose.isValidObjectId(req.body.user)) return fail('Pilih user pemilik order.');
+  if (!mongoose.isValidObjectId(req.body.user)) return fail('Select the order owner.');
   const user = await User.findById(req.body.user).select('name username price currency');
-  if (!user) return fail('User tidak ditemukan.');
+  if (!user) return fail('User not found.');
 
   const lines = String(req.body.links || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return fail('Isi minimal satu link order.');
-  if (lines.length > MAX_ORDER_LINKS) return fail(`Maksimal ${MAX_ORDER_LINKS} link sekali tambah (ada ${lines.length}).`);
+  if (!lines.length) return fail('Enter at least one order link.');
+  if (lines.length > MAX_ORDER_LINKS) return fail(`At most ${MAX_ORDER_LINKS} links at a time (got ${lines.length}).`);
   const links = lines.map((l) => normalizeLink(l));
   const bad = links.map((l, i) => (!l || !Order.extractCode(l) ? i + 1 : 0)).filter(Boolean);
   if (bad.length) {
-    return fail(`Link baris ${bad.slice(0, 10).join(', ')}${bad.length > 10 ? ', …' : ''} tidak valid. Link harus memiliki code, contoh: https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi`);
+    return fail(`Invalid link on line ${bad.slice(0, 10).join(', ')}${bad.length > 10 ? ', …' : ''}. The link must contain a code, for example: https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi`);
   }
 
   const target = parseInt(req.body.target, 10) || Order.DEFAULT_TARGET;
-  if (target < 1 || target > 1000) return fail('Target klik harus 1–1000.');
+  if (target < 1 || target > 1000) return fail('Click target must be 1–1000.');
   const paid = req.body.paymentStatus === 'paid';
   const dispatch = req.body.dispatch === 'on' || req.body.dispatch === 'true';
 
@@ -324,7 +324,7 @@ router.post('/orders', async (req, res) => {
 
   const n = orders.length;
   reply(req, res, {
-    message: `${n} order ditambahkan untuk ${user.name}${dispatch ? ' dan masuk antrean server' : ''}.`,
+    message: `${n} order(s) added for ${user.name}${dispatch ? ' and queued for a server' : ''}.`,
     redirect: back,
     data: { count: n },
   });
@@ -355,7 +355,7 @@ router.get('/api/orders', async (req, res) => {
 // Dipanggil (fetch) saat admin menekan "Go to link"; link-nya dibuka langsung oleh browser
 router.post('/orders/:id/click', async (req, res) => {
   const result = await Order.registerClick(req.params.id);
-  if (!result) return res.status(404).json({ ok: false, error: 'Order tidak ditemukan.' });
+  if (!result) return res.status(404).json({ ok: false, error: 'Order not found.' });
   const { order, counted } = result;
   if (counted) publishOrder('updated', order);
   res.json({ ok: true, counted, order: orderPayload(order) });
@@ -368,13 +368,13 @@ router.post('/orders/:id/dispatch', async (req, res) => {
   if (!order) {
     const exists = await Order.exists({ _id: req.params.id });
     if (!exists) throw notFound();
-    return reply(req, res, { ok: false, status: 409, message: 'Hanya order Menunggu/Diproses yang bisa dikirim ke server.', redirect: back });
+    return reply(req, res, { ok: false, status: 409, message: 'Only Pending/Processing orders can be sent to a server.', redirect: back });
   }
   const pinned = order.dispatch && (order.dispatch.assignedServer || order.dispatch.server);
   reply(req, res, {
     message: order.dispatch?.resend
-      ? 'Job order ini masih berjalan di server. Job baru dikirim setelah job itu benar-benar selesai.'
-      : pinned ? 'Order akan dikirim lagi ke server yang sama setelah server itu kosong.' : 'Order masuk antrean dan akan dikirim ke server yang kosong.',
+      ? 'This order\'s job is still running on the server. A new job will be sent once that job has fully finished.'
+      : pinned ? 'The order will be sent again to the same server once it is free.' : 'The order is queued and will be sent to a free server.',
     redirect: back,
   });
 });
@@ -382,19 +382,19 @@ router.post('/orders/:id/dispatch', async (req, res) => {
 router.patch('/orders/:id/status', async (req, res) => {
   const back = safeRedirect(req.body.redirect, '/admin/orders');
   if (!Order.STATUSES.includes(req.body.status)) {
-    return reply(req, res, { ok: false, status: 422, message: 'Status tidak valid.', redirect: back });
+    return reply(req, res, { ok: false, status: 422, message: 'Invalid status.', redirect: back });
   }
   const order = await Order.findByIdAndUpdate(req.params.id, { status: req.body.status }, { returnDocument: 'after' });
   if (!order) throw notFound();
   publishOrder('updated', order);
-  reply(req, res, { message: 'Status order diperbarui.', redirect: back, data: { order: orderPayload(order) } });
+  reply(req, res, { message: 'Order status updated.', redirect: back, data: { order: orderPayload(order) } });
 });
 
 router.patch('/orders/:id/payment', async (req, res) => {
   const back = safeRedirect(req.body.redirect, '/admin/orders');
   const paymentStatus = req.body.paymentStatus;
   if (!Order.PAYMENT_STATUSES.includes(paymentStatus)) {
-    return reply(req, res, { ok: false, status: 422, message: 'Status pembayaran tidak valid.', redirect: back });
+    return reply(req, res, { ok: false, status: 422, message: 'Invalid payment status.', redirect: back });
   }
   if (!mongoose.isValidObjectId(req.params.id)) throw notFound();
   const current = await Order.findById(req.params.id).select('user').populate('user', 'price currency');
@@ -409,8 +409,48 @@ router.patch('/orders/:id/payment', async (req, res) => {
   );
   if (!order) throw notFound();
   publishOrder('updated', order);
-  const message = { paid: 'Order ditandai Lunas.', pending: 'Order ditandai Menunggu pembayaran.', unpaid: 'Order ditandai Belum bayar.' }[paymentStatus];
+  const message = { paid: 'Order marked as Paid.', pending: 'Order marked as Awaiting payment.', unpaid: 'Order marked as Unpaid.' }[paymentStatus];
   reply(req, res, { message, redirect: back, data: { order: orderPayload(order) } });
+});
+
+// Ganti pemilik order (A -> B). Order Unpaid ikut pindah ke tagihan B (harga & mata uang B);
+// order Lunas tetap Lunas dengan nominal saat dilunasi. Order yang terkunci di pembayaran yang masih berjalan
+// (bukti menunggu verifikasi / QRIS aktif) ditolak agar pembayaran itu tidak rusak.
+router.patch('/orders/:id/owner', async (req, res) => {
+  const back = safeRedirect(req.body.redirect, '/admin/orders');
+  const fail = (message, status = 422) => reply(req, res, { ok: false, status, message, redirect: back });
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound('Order not found.');
+  if (!mongoose.isValidObjectId(req.body.user)) return fail('Select the new owner.');
+
+  const [current, owner] = await Promise.all([
+    Order.findById(req.params.id).select('user code paymentStatus').populate('user', 'name username'),
+    User.findById(req.body.user).select('name username'),
+  ]);
+  if (!current) throw notFound('Order not found.');
+  if (!owner) return fail('User not found.');
+  const fromId = current.user?._id || current.user;
+  if (String(fromId) === String(owner._id)) return fail(`This order already belongs to ${owner.name}.`, 409);
+  if (current.paymentStatus === 'pending') {
+    return fail('This order is part of a payment that is still in progress (proof awaiting verification or active QRIS). Approve, reject, or cancel that payment first.', 409);
+  }
+
+  // Atomik: hanya jika pemilik & status bayar belum berubah sejak dibaca
+  const order = await Order.findOneAndUpdate(
+    { _id: current._id, user: fromId, paymentStatus: { $ne: 'pending' } },
+    { $set: { user: owner._id } },
+    { returnDocument: 'after' }
+  );
+  if (!order) return fail('The order changed in the meantime. Reload and try again.', 409);
+
+  // Halaman pemilik lama & baru ikut diperbarui
+  publish('order', { type: 'deleted', order: { ...orderPayload(order), user: String(fromId) } });
+  publishOrder('created', order);
+  const from = current.user?.name ? `${current.user.name} (@${current.user.username})` : 'deleted user';
+  reply(req, res, {
+    message: `Order ${order.code || ''} moved from ${from} to ${owner.name} (@${owner.username}).`.replace('  ', ' '),
+    redirect: back,
+    data: { order: orderPayload(order) },
+  });
 });
 
 router.delete('/orders/:id', async (req, res) => {
@@ -418,7 +458,7 @@ router.delete('/orders/:id', async (req, res) => {
   const order = await Order.findByIdAndDelete(req.params.id);
   if (!order) throw notFound();
   publishOrder('deleted', order);
-  reply(req, res, { message: 'Order berhasil dihapus.', redirect: back });
+  reply(req, res, { message: 'Order deleted.', redirect: back });
 });
 
 module.exports = router;

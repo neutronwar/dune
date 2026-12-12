@@ -2,14 +2,14 @@
 <div class="page-head">
   <div>
     <h1>Users <span class="live" data-live>Live</span></h1>
-    <p class="muted"><span data-total>–</span> user ditemukan</p>
+    <p class="muted"><span data-total>–</span> users found</p>
   </div>
-  <a href="/admin/users/new" class="btn btn-primary">+ Tambah user</a>
+  <a href="/admin/users/new" class="btn btn-primary">+ Add user</a>
 </div>
 
 <div class="toolbar">
   <select data-role-filter aria-label="Filter role">
-    <option value="">Semua role</option>
+    <option value="">All roles</option>
     <option value="user" <%= role === 'user' ? 'selected' : '' %>>User</option>
     <option value="admin" <%= role === 'admin' ? 'selected' : '' %>>Admin</option>
   </select>
@@ -17,7 +17,7 @@
 
 <div class="card table-card">
   <table class="table" data-table="admin-users" data-role="<%= role %>">
-    <thead><tr><th>Nama</th><th>Role</th><th>Status</th><th>Tagihan</th><th>Bergabung</th><th>Login terakhir</th><th class="actions-col">Aksi</th></tr></thead>
+    <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Bill</th><th>Joined</th><th>Last login</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </div>
 <%- include('../../partials/admin-end') %>

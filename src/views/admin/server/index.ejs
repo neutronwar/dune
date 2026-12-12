@@ -1,63 +1,63 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <h1>Server <span class="live" data-live>Live</span></h1>
-    <p class="muted"><span data-server-count><%= servers.length %></span> server · <span data-queue-count>–</span> order antre menunggu server · status dicek otomatis tiap 30 detik</p>
-    <p class="small" data-stalled hidden><a href="/admin/orders" class="error-text">⚠ <b>0</b> order berhenti di server (job selesai, belum mencapai target): cek di menu Order lalu klik Kirim ulang</a></p>
+    <h1>Servers <span class="live" data-live>Live</span></h1>
+    <p class="muted"><span data-server-count><%= servers.length %></span> servers · <span data-queue-count>–</span> orders queued for a server · status checked automatically every 30 seconds</p>
+    <p class="small" data-stalled hidden><a href="/admin/orders" class="error-text">⚠ <b>0</b> orders stopped on a server (job finished, target not reached): check the Orders menu and click Resend</a></p>
   </div>
-  <button type="button" class="btn btn-primary" data-server-add>+ Tambah server</button>
+  <button type="button" class="btn btn-primary" data-server-add>+ Add server</button>
 </div>
 
 <dialog id="server-dialog" class="dialog">
   <form class="form" data-server-form novalidate>
     <div class="dialog-head">
-      <h2 data-server-form-title>Tambah server</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+      <h2 data-server-form-title>Add server</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
     </div>
     <div class="alert alert-error" data-server-form-error hidden></div>
-    <label>Nama server
-      <input type="text" name="name" maxlength="100" required placeholder="mis. Server Farm 1">
+    <label>Server name
+      <input type="text" name="name" maxlength="100" required placeholder="e.g. Server Farm 1">
     </label>
     <label>App ID
       <input type="text" name="appId" maxlength="100" required placeholder="dune-798e34" autocomplete="off" spellcheck="false">
-      <small class="muted field-hint">Sama dengan <code>"appId"</code> yang dikirim server di webhook hasil game. Harus unik per server.</small>
+      <small class="muted field-hint">Same as the <code>"appId"</code> the server sends in the game result webhook. Must be unique per server.</small>
     </label>
-    <label>URL API
+    <label>API URL
       <input type="text" name="apiUrl" maxlength="500" required placeholder="http://1.2.3.4:8000" inputmode="url" autocomplete="off">
-      <small class="muted field-hint">Alamat dasar tanpa /api, mis. http://1.2.3.4:8000. Endpoint yang dibaca: /api/status, /api/remaining, /api/jobs.</small>
+      <small class="muted field-hint">Base address without /api, e.g. http://1.2.3.4:8000. Endpoints read: /api/status, /api/remaining, /api/jobs.</small>
     </label>
     <label>API key
       <input type="password" name="apiKey" maxlength="500" autocomplete="new-password" data-server-key>
-      <small class="muted field-hint" data-server-key-hint>Dikirim sebagai header X-API-Key. Disimpan di server, tidak pernah ditampilkan ke browser.</small>
+      <small class="muted field-hint" data-server-key-hint>Sent as the X-API-Key header. Stored on the server, never shown in the browser.</small>
     </label>
-    <label class="check"><input type="checkbox" name="autoDispatch" checked> Terima order otomatis</label>
-    <small class="muted field-hint form-hint">Order baru dikirim (POST /api/link) ke server yang sedang tidak memproses order (remaining 0 tetap dikirimi; remaining terbanyak didahulukan).</small>
+    <label class="check"><input type="checkbox" name="autoDispatch" checked> Accept orders automatically</label>
+    <small class="muted field-hint form-hint">New orders are sent (POST /api/link) to a server that is not processing an order (servers with remaining 0 still receive orders; highest remaining goes first).</small>
     <div class="form-actions">
-      <button type="button" class="btn btn-ghost" data-close>Batal</button>
-      <button class="btn btn-primary" data-server-submit>Simpan</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary" data-server-submit>Save</button>
     </div>
   </form>
 </dialog>
 
 <div class="card table-card">
   <table class="table server-table">
-    <thead><tr><th>Server</th><th>Status</th><th>Order</th><th>Remaining</th><th>Info status</th><th class="actions-col"></th></tr></thead>
+    <thead><tr><th>Server</th><th>Status</th><th>Order</th><th>Remaining</th><th>Status info</th><th class="actions-col"></th></tr></thead>
     <tbody data-server-rows>
     <% servers.forEach((s) => { %>
       <tr data-id="<%= s.id %>">
         <td data-label="Server"><a href="/admin/server/<%= s.id %>"><strong><%= s.name %></strong></a><br><small class="muted"><%= s.apiUrl %></small><% if (s.appId) { %><br><small class="code-text"><%= s.appId %></small><% } %></td>
-        <td data-label="Status"><span class="badge badge-off">Memeriksa…</span></td>
+        <td data-label="Status"><span class="badge badge-off">Checking…</span></td>
         <td data-label="Order" class="muted">–</td>
         <td data-label="Remaining" class="muted">–</td>
-        <td data-label="Info status" class="muted">–</td>
+        <td data-label="Status info" class="muted">–</td>
         <td class="actions"></td>
       </tr>
     <% }) %>
     </tbody>
   </table>
   <div class="empty server-empty" data-server-empty <%= servers.length ? 'hidden' : '' %>>
-    <p>Belum ada server.</p>
-    <button type="button" class="btn btn-primary" data-server-add>+ Tambah server</button>
+    <p>No servers yet.</p>
+    <button type="button" class="btn btn-primary" data-server-add>+ Add server</button>
   </div>
 </div>
 

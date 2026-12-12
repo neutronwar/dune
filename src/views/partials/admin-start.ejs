@@ -1,29 +1,29 @@
 <%- include('head', { styles: ['/vendor/datatables/dataTables.dataTables.min.css'] }) %>
 <div class="layout">
   <header class="mobile-bar">
-    <button type="button" class="menu-btn" data-sidebar-toggle aria-label="Buka menu" aria-controls="sidebar" aria-expanded="false">☰</button>
+    <button type="button" class="menu-btn" data-sidebar-toggle aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">☰</button>
     <a href="/admin" class="brand">Dune<span>Event</span></a>
   </header>
   <div class="sidebar-backdrop" data-sidebar-close></div>
   <aside class="sidebar" id="sidebar">
     <a href="/admin" class="brand">Dune<span>Event</span></a>
-    <div class="sidebar-label">Panel Admin</div>
+    <div class="sidebar-label">Admin Panel</div>
     <nav class="side-nav">
       <a href="/admin" class="<%= currentPath === '/admin' || currentPath === '/admin/' ? 'active' : '' %>">▦ Dashboard</a>
       <a href="/admin/users" class="<%= currentPath.startsWith('/admin/users') ? 'active' : '' %>">👥 Users</a>
-      <a href="/admin/orders" class="<%= currentPath.startsWith('/admin/orders') ? 'active' : '' %>">🧾 Order</a>
-      <a href="/admin/payments" class="<%= currentPath.startsWith('/admin/payments') ? 'active' : '' %>">💳 Pembayaran</a>
+      <a href="/admin/orders" class="<%= currentPath.startsWith('/admin/orders') ? 'active' : '' %>">🧾 Orders</a>
+      <a href="/admin/payments" class="<%= currentPath.startsWith('/admin/payments') ? 'active' : '' %>">💳 Payments</a>
       <a href="/admin/files" class="<%= currentPath.startsWith('/admin/files') ? 'active' : '' %>">📁 Files</a>
       <a href="/admin/server" class="<%= currentPath.startsWith('/admin/server') ? 'active' : '' %>">🖥 Server</a>
-      <a href="/admin/webhooks" class="<%= currentPath.startsWith('/admin/webhooks') ? 'active' : '' %>">🪝 Webhook</a>
-      <a href="/dashboard">↗ Tampilan User</a>
+      <a href="/admin/webhooks" class="<%= currentPath.startsWith('/admin/webhooks') ? 'active' : '' %>">🪝 Webhooks</a>
+      <a href="/dashboard">↗ User View</a>
     </nav>
     <div class="sidebar-footer">
       <div class="me">
         <span class="avatar"><%= initials(currentUser.name) %></span>
         <div><strong><%= currentUser.name %></strong><small>@<%= currentUser.username %></small></div>
       </div>
-      <form method="post" action="/logout"><button class="btn btn-ghost btn-block">Keluar</button></form>
+      <form method="post" action="/logout"><button class="btn btn-ghost btn-block">Log out</button></form>
     </div>
   </aside>
   <main class="content">

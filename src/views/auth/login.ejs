@@ -2,8 +2,8 @@
 <div class="auth-wrap">
   <div class="card auth-card">
     <div class="brand brand-lg">Dune<span>Event</span></div>
-    <h1>Masuk</h1>
-    <p class="muted">Masuk untuk mengelola dan mengikuti event.</p>
+    <h1>Sign in</h1>
+    <p class="muted">Sign in to manage and join events.</p>
     <%- include('../partials/flash') %>
     <form method="post" action="/login" class="form">
       <label>Username
@@ -12,9 +12,9 @@
       <label>Password
         <input type="password" name="password" required autocomplete="current-password">
       </label>
-      <button class="btn btn-primary btn-block">Masuk</button>
+      <button class="btn btn-primary btn-block">Sign in</button>
     </form>
-    <p class="muted center">Belum punya akun? <a href="/register">Daftar</a></p>
+    <p class="muted center">No account yet? Accounts are created by the admin.</p>
   </div>
 </div>
 <%- include('../partials/foot') %>

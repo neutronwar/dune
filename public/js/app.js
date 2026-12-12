@@ -67,7 +67,7 @@ window.uiConfirm = (() => {
 
     dlg.dataset.tone = tone;
     dlg.querySelector('.ui-dialog-icon').textContent = opts.icon || ICON[tone] || '?';
-    dlg.querySelector('.ui-dialog-title').textContent = opts.title || 'Konfirmasi';
+    dlg.querySelector('.ui-dialog-title').textContent = opts.title || 'Confirm';
     const msg = dlg.querySelector('.ui-dialog-message');
     msg.textContent = opts.message || '';
     msg.hidden = !opts.message;
@@ -119,9 +119,9 @@ window.uiConfirm = (() => {
     }
 
     const ok = dlg.querySelector('[data-ui-ok]');
-    ok.textContent = opts.okText || 'Ya';
+    ok.textContent = opts.okText || 'Yes';
     ok.className = `btn ${tone === 'danger' ? 'btn-danger-solid' : tone === 'success' ? 'btn-success' : 'btn-primary'}`;
-    dlg.querySelector('[data-ui-cancel]').textContent = opts.cancelText || 'Batal';
+    dlg.querySelector('[data-ui-cancel]').textContent = opts.cancelText || 'Cancel';
 
     return new Promise((resolve) => {
       settle = (v) => resolve(opts.input || opts.fields?.length ? v : v === true);
@@ -139,7 +139,7 @@ document.addEventListener('submit', async (e) => {
   const msg = form.dataset.confirm;
   if (!msg || form.dataset.confirmed === '1') return;
   e.preventDefault();
-  const ok = await window.uiConfirm({ title: form.dataset.confirmTitle || 'Konfirmasi', message: msg, tone: form.dataset.confirmTone || 'danger', okText: form.dataset.confirmOk || 'Ya, lanjutkan' });
+  const ok = await window.uiConfirm({ title: form.dataset.confirmTitle || 'Confirm', message: msg, tone: form.dataset.confirmTone || 'danger', okText: form.dataset.confirmOk || 'Yes, continue' });
   if (!ok) return;
   form.dataset.confirmed = '1';
   form.requestSubmit(e.submitter || undefined);

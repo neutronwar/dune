@@ -32,7 +32,7 @@ async function post(path, payload) {
       signal: AbortSignal.timeout(20000),
     });
   } catch (e) {
-    throw new DuitkuError(`koneksi ke Duitku gagal (${e.name === 'TimeoutError' ? 'timeout' : e.cause?.code || e.name})`);
+    throw new DuitkuError(`connection to Duitku failed (${e.name === 'TimeoutError' ? 'timeout' : e.cause?.code || e.name})`);
   }
   const text = await res.text();
   let data = {};
@@ -65,8 +65,8 @@ async function createTransaction({ merchantOrderId, amount, productDetails, emai
     signature: md5(`${cfg.merchantCode}${merchantOrderId}${paymentAmount}${cfg.apiKey}`),
   };
   const data = await post('/webapi/api/merchant/v2/inquiry', payload);
-  if (String(data.statusCode) !== '00') throw new DuitkuError(`Duitku: ${data.statusMessage || 'transaksi ditolak'}`);
-  if (!data.qrString && !data.paymentUrl) throw new DuitkuError('Duitku tidak mengirim QR maupun link pembayaran.');
+  if (String(data.statusCode) !== '00') throw new DuitkuError(`Duitku: ${data.statusMessage || 'transaction rejected'}`);
+  if (!data.qrString && !data.paymentUrl) throw new DuitkuError('Duitku returned neither a QR nor a payment link.');
   return {
     reference: String(data.reference || ''),
     qrString: String(data.qrString || ''),

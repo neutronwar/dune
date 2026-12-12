@@ -16,7 +16,7 @@ const MONGODB_DB = (process.env.MONGODB_DB || '').trim() || dbNameFromUri(MONGOD
 
 async function connectDB() {
   await mongoose.connect(MONGODB_URI, { dbName: MONGODB_DB });
-  console.log(`MongoDB terhubung: ${mongoose.connection.host}/${mongoose.connection.name}`);
+  console.log(`MongoDB connected: ${mongoose.connection.host}/${mongoose.connection.name}`);
   return mongoose.connection;
 }
 
