@@ -18,6 +18,13 @@
       Pasang link ini di server sebagai webhook hasil game. Setiap event <code>game_result</code> dengan <code>code</code> 0
       menambah progres <strong>+1</strong> pada order yang code-nya sama dengan <code>urlCode</code>. Event yang dikirim ulang hanya dihitung sekali.
     </p>
+    <% if (server.webhookLocal) { %>
+      <div class="alert alert-error webhook-warn">
+        <strong>Link ini tidak bisa dijangkau server game.</strong> Alamatnya lokal (<%= server.webhookUrl.split('/webhook/')[0] %>),
+        jadi kiriman dari server di internet tidak akan sampai. Jalankan aplikasi di alamat publik (VPS/domain, atau tunnel seperti
+        Cloudflare Tunnel/ngrok), isi <code>APP_URL</code> di <code>.env</code> dengan alamat itu, lalu restart aplikasi.
+      </div>
+    <% } %>
     <div class="copy-field">
       <input type="text" readonly value="<%= server.webhookUrl %>" data-webhook-url aria-label="Link webhook">
       <button type="button" class="btn" data-copy-webhook>Salin</button>

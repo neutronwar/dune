@@ -607,3 +607,6 @@ select.select-sm { width: auto; padding: .35rem .6rem; font-size: .85rem; }
 @media (max-width: 720px) {
   .wh-server-filter, .wh-server-filter select { width: 100%; }
 }
+.webhook-warn { margin: .75rem 0 0; line-height: 1.5; }
+.webhook-warn code { background: rgba(0, 0, 0, .06); padding: 0 .3rem; border-radius: 4px; }
+.dispatch-chip.is-stalled { background: var(--danger-soft); color: var(--danger); cursor: help; }

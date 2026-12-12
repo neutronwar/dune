@@ -198,7 +198,7 @@
         return h('div', { class: 'cell-stack' },
           h('span', { class: 'badge badge-processing', text: o.dispatchStatus === 'sending' ? 'Mengirim…' : 'Memproses' }), h('br'),
           h('span', { class: 'code-text', text: o.code || '–' }),
-          h('small', { class: 'muted', text: ` ${o.clicks ?? 0}/${o.target ?? 10}${o.jobId ? ` · job ${o.jobId}` : ''}` }));
+          h('small', { class: 'muted', text: ` ${o.clicks ?? 0}/${o.target ?? 10}${o.jobId ? ` · job ${o.jobId}` : ''}${o.sends > 1 ? ` · kirim ke-${o.sends}` : ''}` }));
       }
       if (s.cooldown) return h('div', { class: 'cell-stack' }, h('span', { class: 'badge badge-danger', text: 'Gagal kirim' }), h('br'), h('small', { class: 'error-text', text: s.cooldown }));
       const c = s.check;
@@ -225,7 +225,10 @@
           h('td', { 'data-label': 'Info status' }, c && c.ok ? chips(c.status) : h('span', { class: 'muted', text: '–' })),
           h('td', { class: 'actions' },
             h('a', { href: `/admin/server/${s.id}`, class: 'btn btn-sm', text: 'Detail' }),
-            s.webhookUrl ? h('button', { type: 'button', class: 'btn btn-sm', text: 'Salin webhook', title: s.webhookUrl, onclick: () => copyText(s.webhookUrl) }) : null,
+            s.webhookUrl ? h('button', { type: 'button', class: 'btn btn-sm', text: 'Salin webhook', title: s.webhookUrl, onclick: async () => {
+              await copyText(s.webhookUrl);
+              if (s.webhookLocal) toast('Link memakai alamat lokal, server game tidak bisa menjangkaunya. Isi APP_URL dengan alamat publik aplikasi.', 'error');
+            } }) : null,
             h('button', { type: 'button', class: 'btn btn-sm', text: 'Edit', onclick: () => openForm(s) }),
             h('button', { type: 'button', class: 'btn btn-sm btn-danger', text: 'Hapus', onclick: () => remove(s) })));
       }));
@@ -239,9 +242,12 @@
       if (busy) return;
       busy = true;
       try {
-        const { data, queuedCount } = await api('GET', '/admin/server/api/list');
+        const { data, queuedCount, stalledCount } = await api('GET', '/admin/server/api/list');
         servers = data;
         document.querySelector('[data-queue-count]').textContent = queuedCount.toLocaleString('id-ID');
+        const stalled = document.querySelector('[data-stalled]');
+        stalled.hidden = !stalledCount;
+        stalled.querySelector('b').textContent = stalledCount;
         data.forEach((s) => { checks[s.id] = s.check; });
         renderRows();
         const off = data.filter((s) => !s.check.ok).length;

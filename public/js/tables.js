@@ -95,8 +95,9 @@
       const d = o.dispatch;
       if (!d) return '';
       if (d.status === 'sent') {
-        return `<span class="dispatch-chip is-sent" title="Dikirim ke server ${esc(d.server || '')}${d.sentAt ? ` · ${esc(fmtDateTime(d.sentAt))}` : ''}">🖥 ${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}</span>`;
+        return `<span class="dispatch-chip is-sent" title="Dikirim ke server ${esc(d.server || '')}${d.sentAt ? ` · ${esc(fmtDateTime(d.sentAt))}` : ''}${d.sends > 1 ? ` · ${d.sends} job dikirim untuk order ini` : ''}">🖥 ${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}${d.sends > 1 ? ` · ke-${d.sends}` : ''}</span>`;
       }
+      if (d.status === 'stalled') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Pengiriman ulang dihentikan')}">⚠ Macet di server</span>`;
       if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Mengirim ke ${esc(d.server || 'server')}…</span>`;
       const fail = d.attempts ? ` · gagal ${d.attempts}×` : '';
       return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Menunggu server yang punya remaining dan sedang kosong')}">⏳ Antre server${fail}</span>`;
@@ -240,7 +241,7 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, o) => {
             const active = ['pending', 'processing'].includes(o.status);
-            const canSend = active && (!o.dispatch || o.dispatch.status === 'sent');
+            const canSend = active && (!o.dispatch || ['sent', 'stalled'].includes(o.dispatch.status));
             const send = canSend
               ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="Kirim order ini ke server yang punya remaining dan sedang kosong">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
               : '';

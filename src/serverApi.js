@@ -126,6 +126,25 @@ function remainingCount(data, depth = 0) {
   return nums.length ? nums.reduce((a, b) => a + b, 0) : null;
 }
 
+/**
+ * Jumlah yang sedang diproses server (mis. "inProgress": 0 di /api/remaining atau /api/status).
+ * Mencari key inProgress/in_progress/running/active/busy/processing di level atas atau di dalam "accounts"/"jobs".
+ * Boolean dianggap 1/0. Mengembalikan null jika tidak ada.
+ */
+function inProgressCount(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const KEYS = ['inProgress', 'in_progress', 'running', 'active', 'busy', 'processing'];
+  for (const obj of [data, data.accounts, data.jobs]) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+    for (const k of KEYS) {
+      const v = obj[k];
+      if (typeof v === 'number' && Number.isFinite(v)) return v;
+      if (typeof v === 'boolean') return v ? 1 : 0;
+    }
+  }
+  return null;
+}
+
 // ID job dari balasan POST /api/link (jika ada)
 function jobIdOf(data) {
   if (!data || typeof data !== 'object') return '';
@@ -133,4 +152,4 @@ function jobIdOf(data) {
   return v === undefined || v === null || typeof v === 'object' ? '' : String(v).slice(0, 100);
 }
 
-module.exports = { ...api, call, remainingCount, jobIdOf, ServerApiError, TIMEOUT_MS };
+module.exports = { ...api, call, remainingCount, inProgressCount, jobIdOf, ServerApiError, TIMEOUT_MS };

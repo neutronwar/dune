@@ -57,6 +57,7 @@ const orderRow = (o) => ({
       server: o.dispatch.server && o.dispatch.server.name ? o.dispatch.server.name : null,
       jobId: o.dispatch.jobId || '',
       attempts: o.dispatch.attempts || 0,
+      sends: o.dispatch.sends || 0,
       lastError: o.dispatch.lastError || '',
       sentAt: o.dispatch.sentAt || null,
     }

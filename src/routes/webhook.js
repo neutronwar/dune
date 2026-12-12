@@ -17,6 +17,9 @@ const { publish, publishOrder } = require('../realtime');
 const router = express.Router();
 const TOKEN_RE = /^[a-f0-9]{48}$/;
 
+// Setiap request webhook dicatat di log konsol (termasuk yang ditolak) untuk diagnosis
+const log = (...a) => console.log('[webhook]', ...a);
+
 const str = (v, max) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
 const numOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
 const dateOrNull = (v) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v) : null);
@@ -70,7 +73,10 @@ async function sourceOf(req, server) {
 async function findServer(req, res) {
   const token = String(req.params.token || '');
   const server = TOKEN_RE.test(token) ? await Server.findOne({ webhookToken: token }) : null;
-  if (!server) res.status(404).json({ ok: false, error: 'Link webhook tidak valid.' });
+  if (!server) {
+    log(`ditolak 404 (token tidak dikenal) ${req.method} dari ${clientIp(req)}`);
+    res.status(404).json({ ok: false, error: 'Link webhook tidak valid.' });
+  }
   return server;
 }
 
@@ -88,7 +94,10 @@ async function countOrder(code) {
 // Body JSON (apa pun Content-Type-nya); JSON rusak dibalas 400, bukan halaman error
 const jsonBody = (req, res, next) =>
   express.json({ limit: '100kb', type: () => true })(req, res, (err) => {
-    if (err) return res.status(400).json({ ok: false, error: 'Body harus JSON yang valid.' });
+    if (err) {
+      log(`ditolak 400 (body bukan JSON, Content-Type: ${req.get('content-type') || '-'}) dari ${clientIp(req)}`);
+      return res.status(400).json({ ok: false, error: 'Body harus JSON yang valid.' });
+    }
     next();
   });
 
@@ -102,7 +111,10 @@ router.post('/:token', jsonBody, async (req, res) => {
   const server = await findServer(req, res);
   if (!server) return;
   const b = req.body;
-  if (!b || typeof b !== 'object' || Array.isArray(b)) return res.status(400).json({ ok: false, error: 'Body harus objek JSON.' });
+  if (!b || typeof b !== 'object' || Array.isArray(b)) {
+    log(`ditolak 400 (body bukan objek JSON) untuk ${server.name} dari ${clientIp(req)}`);
+    return res.status(400).json({ ok: false, error: 'Body harus objek JSON.' });
+  }
 
   const event = str(b.event, 100);
   const urlCode = str(b.urlCode, 200);
@@ -130,7 +142,10 @@ router.post('/:token', jsonBody, async (req, res) => {
       source: await sourceOf(req, server),
     });
   } catch (err) {
-    if (err.code === 11000) return res.json({ ok: true, result: 'duplicate', message: 'Event ini sudah diterima sebelumnya.' });
+    if (err.code === 11000) {
+      log(`${server.name}: duplikat ${event || '-'} ${urlCode || ''} dari ${clientIp(req)}`);
+      return res.json({ ok: true, result: 'duplicate', message: 'Event ini sudah diterima sebelumnya.' });
+    }
     throw err;
   }
 
@@ -142,6 +157,7 @@ router.post('/:token', jsonBody, async (req, res) => {
   const progress = order ? `${order.clicks ?? 0}/${order.target ?? Order.DEFAULT_TARGET}` : '';
   await WebhookEvent.updateOne({ _id: doc._id }, { $set: { result, order: order ? order._id : null, progress } });
   if (result === 'counted') publishOrder('updated', order);
+  log(`${server.name}: ${event || '-'} ${urlCode || ''} -> ${result}${progress ? ` (${progress})` : ''} dari ${clientIp(req)}`);
   publish('webhook', { type: 'created', id: String(doc._id), server: String(server._id), result }); // menu History Webhook
 
   res.json({

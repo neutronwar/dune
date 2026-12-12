@@ -38,17 +38,22 @@ const orderSchema = new mongoose.Schema(
     // Pengiriman otomatis ke server API (menu Server), lihat src/dispatcher.js
     //   queued  = menunggu server yang punya remaining & sedang kosong
     //   sending = sedang dikirim (POST /api/link)
-    //   sent    = sudah diterima server; server dianggap sibuk sampai order Selesai/Dibatalkan/dihapus
+    //   sent    = sudah diterima server; selama server masih memproses (inProgress > 0) order dipegang server itu.
+    //             Jika server sudah diam tapi order belum mencapai target, order dikirim lagi sebagai job baru.
+    //   stalled = berhenti dikirim ulang karena beberapa job selesai tanpa menambah progres (perlu dicek admin)
     dispatch: {
       type: new mongoose.Schema(
         {
-          status: { type: String, enum: ['queued', 'sending', 'sent'], default: 'queued' },
+          status: { type: String, enum: ['queued', 'sending', 'sent', 'stalled'], default: 'queued' },
           server: { type: mongoose.Schema.Types.ObjectId, ref: 'Server', default: null },
           queuedAt: { type: Date, default: null },
           sentAt: { type: Date, default: null },
           jobId: { type: String, default: '' }, // ID job dari balasan server (jika ada)
           response: { type: String, default: '' }, // balasan server (JSON, dipotong)
           attempts: { type: Number, default: 0 }, // jumlah percobaan kirim yang gagal
+          sends: { type: Number, default: 0 }, // jumlah job yang sudah dikirim untuk order ini
+          clicksAtSend: { type: Number, default: 0 }, // progres saat job terakhir dikirim
+          idleJobs: { type: Number, default: 0 }, // job berturut-turut yang selesai tanpa menambah progres
           lastError: { type: String, default: '' },
         },
         { _id: false }

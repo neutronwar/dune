@@ -14,6 +14,16 @@ const router = express.Router();
 // Alamat publik aplikasi untuk link webhook: APP_URL, atau alamat yang sedang dibuka admin
 const publicBase = (req) => (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${req.protocol}://${req.get('host')}`;
 
+// Link yang tidak bisa dijangkau server lain (localhost / IP jaringan lokal)
+const isLocalUrl = (url) => {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    return /^(localhost|127\.|0\.0\.0\.0$|::1$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(host) || host.endsWith('.local');
+  } catch {
+    return false;
+  }
+};
+
 const row = (s, req) => ({
   id: String(s._id),
   name: s.name,
@@ -21,6 +31,7 @@ const row = (s, req) => ({
   keyHint: Server.keyHint(s.apiKey),
   webhookUrl: s.webhookToken ? `${publicBase(req)}/webhook/${s.webhookToken}` : null,
   autoDispatch: s.autoDispatch !== false,
+  webhookLocal: isLocalUrl(publicBase(req)),
   createdAt: s.createdAt,
 });
 
@@ -86,6 +97,7 @@ router.get('/api/list', async (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({
     queuedCount: ov.queuedCount,
+    stalledCount: ov.stalledCount,
     data: servers.map((s, i) => {
       const id = String(s._id);
       return { ...row(s, req), check: checks[i], order: ov.byServer[id] || null, cooldown: ov.cooldown[id] || null };

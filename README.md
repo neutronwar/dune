@@ -52,7 +52,9 @@ Dibangun dengan Node.js, Express 5, MongoDB (Mongoose), dan EJS.
 **Pengiriman order otomatis ke server**
 - Setiap order baru masuk antrean lalu dikirim dengan `POST <URL API>/api/link` body `{"url": "<link order>"}` ke server yang: mengaktifkan **Terima order otomatis** (opsi di form server), sedang tidak memegang order aktif, dan punya remaining > 0. Remaining terbanyak didahulukan.
 - Remaining dibaca dari `/api/remaining?list=0`: angka langsung, field `remaining`/`total`/`count`/`left`/`available`, atau jumlah semua angka per tag (mis. `{"Farm":40,"Main":12}` = 52). Jika tidak terbaca, server tampil **Remaining tidak terbaca** dan tidak dikirimi order.
-- Satu server memegang satu order. Server bebas lagi saat order itu Selesai (progres +1 lewat webhook sampai target), Dibatalkan, atau dihapus; order berikutnya di antrean langsung dikirim. Antrean juga dicek tiap 30 detik.
+- Server dianggap sedang memproses selama job baru dikirim (< `DISPATCH_GRACE_SECONDS`, default 90 detik) atau server melaporkan `inProgress` > 0 di `/api/remaining?list=0`. Begitu server diam tapi order belum mencapai target, link dikirim lagi sebagai job baru (ke server mana pun yang kosong); order Selesai, Dibatalkan, atau dihapus tidak dikirim lagi. Antrean dicek tiap 30 detik.
+- Jika `DISPATCH_MAX_IDLE_JOBS` (default 3) job berturut-turut selesai tanpa menambah progres, pengiriman ulang dihentikan dan order ditandai **⚠ Macet di server** (tampil di tabel Order dan menu Server); cek server lalu klik **Kirim ulang**.
+- Jika server tidak melaporkan `inProgress`, server dianggap sibuk sampai order-nya Selesai/Dibatalkan/dihapus.
 - Gagal kirim (server mati / error): order kembali ke antrean dan server itu dilewati 60 detik. Penyebabnya tampil di chip **Antre server** pada tabel Order admin.
 - Tabel Order admin menampilkan tujuan order (🖥 nama server · job) dan tombol **Kirim ke server** (order lama / belum terkirim) atau **Kirim ulang**. Order yang dilaporkan kurang oleh user ikut dikirim ulang.
 - Menu Server menampilkan jumlah order yang antre, order yang sedang dipegang tiap server (code, progres, job), dan remaining.
