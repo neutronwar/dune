@@ -6,10 +6,10 @@ const Payment = require('../models/Payment');
 const { requireAuth } = require('../middleware/auth');
 const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
-const { detectImage, saveProof, removeProof, proofPath } = require('../utils/proofs');
+const { detectImage, saveProof, removeProof } = require('../utils/proofs');
 const { formatRupiah } = require('../utils/helpers');
-const telegram = require('../telegram');
 const qris = require('../qris');
+const dispatcher = require('../dispatcher');
 const duitku = require('../duitku');
 
 const router = express.Router();
@@ -144,7 +144,6 @@ router.post('/payments', requireAuth, (req, res, next) => {
 
       publish('order', { type: 'bulk', order: { id: null, user: String(req.user._id) } }); // tabel user & admin
       publish('payment', { type: 'created', id: String(payment._id) }); // halaman Pembayaran admin
-      telegram.notifyPayment(payment, req.user, proofPath(storedName)).catch(() => {});
 
       payReply(req, res, {
         status: 201,
@@ -229,7 +228,8 @@ router.post('/orders/:id/report', requireAuth, async (req, res) => {
   if (!updated) return res.status(409).json({ ok: false, error: 'Order ini sudah dilaporkan atau sedang diproses.' });
 
   publishOrder('updated', updated);
-  telegram.notifyReport(updated, req.user).catch(() => {});
+  // Order yang sebelumnya dikirim ke server API: kirim ulang agar diproses lagi
+  if (updated.dispatch) await dispatcher.queue(updated._id);
   res.json({
     ok: true,
     message: `Laporan terkirim. Order ${updated.code || ''} kembali Diproses (${updated.clicks}/${target}).`.replace('  ', ' '),
@@ -247,7 +247,8 @@ router.post('/orders', requireAuth, async (req, res) => {
       link: String(req.body.link || ''),
     });
   }
-  const order = await Order.create({ user: req.user._id, link });
+  // Order baru langsung masuk antrean pengiriman ke server API (src/dispatcher.js)
+  const order = await Order.create({ user: req.user._id, link, ...dispatcher.queueSet() });
   publishOrder('created', order);
   req.flash('success', 'Order berhasil dikirim. Kami akan segera memprosesnya.');
   res.redirect('/dashboard');

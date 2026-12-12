@@ -6,6 +6,7 @@ const { removeProof } = require('../utils/proofs');
 const { requireAdmin } = require('../middleware/auth');
 const { escapeRegex, notFound, safeRedirect, codeFromSearch } = require('../utils/helpers');
 const { publishOrder, publishUser, orderPayload } = require('../realtime');
+const dispatcher = require('../dispatcher');
 
 const router = express.Router();
 
@@ -15,6 +16,8 @@ router.use(requireAdmin);
 router.use('/files', require('./files'));
 // Menu Pembayaran (lihat routes/payments.js)
 router.use('/payments', require('./payments'));
+// Menu Server: info server aplikasi (lihat routes/server.js)
+router.use('/server', require('./server'));
 
 /* ------------------------------- Helpers ------------------------------- */
 
@@ -45,6 +48,17 @@ const orderRow = (o) => ({
   code: o.code || null,
   createdAt: o.createdAt,
   user: o.user && o.user.name ? { name: o.user.name, username: o.user.username } : null,
+  // Pengiriman ke server API (menu Server)
+  dispatch: o.dispatch
+    ? {
+      status: o.dispatch.status,
+      server: o.dispatch.server && o.dispatch.server.name ? o.dispatch.server.name : null,
+      jobId: o.dispatch.jobId || '',
+      attempts: o.dispatch.attempts || 0,
+      lastError: o.dispatch.lastError || '',
+      sentAt: o.dispatch.sentAt || null,
+    }
+    : null,
 });
 
 const userRow = (u, selfId) => ({
@@ -234,7 +248,7 @@ router.get('/api/orders', async (req, res) => {
   const [recordsTotal, recordsFiltered, orders] = await Promise.all([
     Order.countDocuments(base),
     Order.countDocuments(filter),
-    Order.find(filter).sort(p.sort).skip(p.start).limit(p.length).populate('user', 'name username'),
+    Order.find(filter).sort(p.sort).skip(p.start).limit(p.length).populate('user', 'name username').populate('dispatch.server', 'name'),
   ]);
   res.json({ draw: p.draw, recordsTotal, recordsFiltered, data: orders.map(orderRow) });
 });
@@ -246,6 +260,18 @@ router.post('/orders/:id/click', async (req, res) => {
   const { order, counted } = result;
   if (counted) publishOrder('updated', order);
   res.json({ ok: true, counted, order: orderPayload(order) });
+});
+
+// Antrekan (lagi) order untuk dikirim ke server API, mis. order lama atau setelah server berganti
+router.post('/orders/:id/dispatch', async (req, res) => {
+  const back = safeRedirect(req.body.redirect, '/admin/orders');
+  const order = await dispatcher.queue(req.params.id);
+  if (!order) {
+    const exists = await Order.exists({ _id: req.params.id });
+    if (!exists) throw notFound();
+    return reply(req, res, { ok: false, status: 409, message: 'Hanya order Menunggu/Diproses yang bisa dikirim ke server.', redirect: back });
+  }
+  reply(req, res, { message: 'Order masuk antrean dan akan dikirim ke server yang kosong.', redirect: back });
 });
 
 router.patch('/orders/:id/status', async (req, res) => {

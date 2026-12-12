@@ -26,6 +26,9 @@ function orderPayload(order) {
   };
 }
 
+// Dengarkan semua event di proses ini (mis. dispatcher order)
+const subscribe = (fn) => bus.on('event', fn);
+
 const publishOrder = (type, order) => publish('order', { type, order: order ? orderPayload(order) : null });
 const publishUser = (type, userId) => publish('user', { type, id: userId ? String(userId) : null });
 
@@ -55,4 +58,4 @@ function sseHandler(req, res) {
   });
 }
 
-module.exports = { publish, publishOrder, publishUser, orderPayload, sseHandler };
+module.exports = { publish, subscribe, publishOrder, publishUser, orderPayload, sseHandler };

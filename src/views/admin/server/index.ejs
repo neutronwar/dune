@@ -1,0 +1,61 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <h1>Server <span class="live" data-live>Live</span></h1>
+    <p class="muted"><span data-server-count><%= servers.length %></span> server · <span data-queue-count>–</span> order antre menunggu server · status dicek otomatis tiap 30 detik</p>
+  </div>
+  <button type="button" class="btn btn-primary" data-server-add>+ Tambah server</button>
+</div>
+
+<dialog id="server-dialog" class="dialog">
+  <form class="form" data-server-form novalidate>
+    <div class="dialog-head">
+      <h2 data-server-form-title>Tambah server</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div class="alert alert-error" data-server-form-error hidden></div>
+    <label>Nama server
+      <input type="text" name="name" maxlength="100" required placeholder="mis. Server Farm 1">
+    </label>
+    <label>URL API
+      <input type="text" name="apiUrl" maxlength="500" required placeholder="http://1.2.3.4:8000" inputmode="url" autocomplete="off">
+      <small class="muted field-hint">Alamat dasar tanpa /api, mis. http://1.2.3.4:8000. Endpoint yang dibaca: /api/status, /api/remaining, /api/jobs.</small>
+    </label>
+    <label>API key
+      <input type="password" name="apiKey" maxlength="500" autocomplete="new-password" data-server-key>
+      <small class="muted field-hint" data-server-key-hint>Dikirim sebagai header X-API-Key. Disimpan di server, tidak pernah ditampilkan ke browser.</small>
+    </label>
+    <label class="check"><input type="checkbox" name="autoDispatch" checked> Terima order otomatis</label>
+    <small class="muted field-hint form-hint">Order baru dikirim (POST /api/link) ke server yang punya remaining dan sedang tidak memproses order.</small>
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Batal</button>
+      <button class="btn btn-primary" data-server-submit>Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="card table-card">
+  <table class="table server-table">
+    <thead><tr><th>Server</th><th>Status</th><th>Order</th><th>Remaining</th><th>Info status</th><th class="actions-col"></th></tr></thead>
+    <tbody data-server-rows>
+    <% servers.forEach((s) => { %>
+      <tr data-id="<%= s.id %>">
+        <td data-label="Server"><a href="/admin/server/<%= s.id %>"><strong><%= s.name %></strong></a><br><small class="muted"><%= s.apiUrl %></small></td>
+        <td data-label="Status"><span class="badge badge-off">Memeriksa…</span></td>
+        <td data-label="Order" class="muted">–</td>
+        <td data-label="Remaining" class="muted">–</td>
+        <td data-label="Info status" class="muted">–</td>
+        <td class="actions"></td>
+      </tr>
+    <% }) %>
+    </tbody>
+  </table>
+  <div class="empty server-empty" data-server-empty <%= servers.length ? 'hidden' : '' %>>
+    <p>Belum ada server.</p>
+    <button type="button" class="btn btn-primary" data-server-add>+ Tambah server</button>
+  </div>
+</div>
+
+<script type="application/json" id="server-list"><%- JSON.stringify(servers).replace(/</g, '\\u003c') %></script>
+<script src="/js/server.js" defer></script>
+<%- include('../../partials/admin-end') %>

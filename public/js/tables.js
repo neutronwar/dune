@@ -90,6 +90,17 @@
       ? `<span class="report-chip" title="${esc(o.report.note || 'Dilaporkan kurang oleh user')}">⚠ Lapor kurang ${Number(o.report.short) || ''}${o.report.note ? ` · ${esc(o.report.note.length > 40 ? `${o.report.note.slice(0, 40)}…` : o.report.note)}` : ''}</span>`
       : ''),
     roleBadge: (r) => `<span class="badge badge-${esc(r)}">${esc(r)}</span>`,
+    // Status pengiriman ke server API (menu Server)
+    dispatchChip: (o) => {
+      const d = o.dispatch;
+      if (!d) return '';
+      if (d.status === 'sent') {
+        return `<span class="dispatch-chip is-sent" title="Dikirim ke server ${esc(d.server || '')}${d.sentAt ? ` · ${esc(fmtDateTime(d.sentAt))}` : ''}">🖥 ${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}</span>`;
+      }
+      if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Mengirim ke ${esc(d.server || 'server')}…</span>`;
+      const fail = d.attempts ? ` · gagal ${d.attempts}×` : '';
+      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Menunggu server yang punya remaining dan sedang kosong')}">⏳ Antre server${fail}</span>`;
+    },
   };
 
   // Hanya teks untuk tipe 'display'; tipe lain (sort/filter) pakai nilai mentah
@@ -221,13 +232,20 @@
         {
           data: 'link', name: 'clicks',
           render: (l, t, o) =>
-            `<div class="link-stack">${html.link(l, 45)}${o.code ? `<span class="code-chip" title="Code">Code: <b>${esc(o.code)}</b></span>` : ''}${html.reportChip(o)}<div class="go-row">${html.go(l, `/admin/orders/${o.id}/click`)}${html.progress(o)}</div></div>`,
+            `<div class="link-stack">${html.link(l, 45)}${o.code ? `<span class="code-chip" title="Code">Code: <b>${esc(o.code)}</b></span>` : ''}${html.reportChip(o)}${html.dispatchChip(o)}<div class="go-row">${html.go(l, `/admin/orders/${o.id}/click`)}${html.progress(o)}</div></div>`,
         },
         { data: 'status', name: 'status', render: (s, t, o) => html.statusSelect(o) },
         { data: 'paymentStatus', name: 'paymentStatus', render: (p, t, o) => html.paymentSelect(o) },
         {
           data: null, orderable: false, className: 'actions dt-right',
-          render: (d, t, o) => `<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Hapus</button>`,
+          render: (d, t, o) => {
+            const active = ['pending', 'processing'].includes(o.status);
+            const canSend = active && (!o.dispatch || o.dispatch.status === 'sent');
+            const send = canSend
+              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="Kirim order ini ke server yang punya remaining dan sedang kosong">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
+              : '';
+            return `${send}<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Hapus</button>`;
+          },
         },
       ],
       drawCallback(settings) { if (totalEl) totalEl.textContent = new DataTable.Api(settings).page.info().recordsDisplay; },
@@ -268,6 +286,18 @@
         toast(err.message, 'error');
         reload();
       }
+    });
+
+    ordersTable.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-dispatch-order]');
+      if (!btn) return;
+      if (btn.textContent === 'Kirim ulang'
+        && !(await confirmUI({ title: 'Kirim ulang order?', message: 'Order ini sudah dikirim ke server. Kirim ulang akan mengirimnya lagi ke server yang sedang kosong.', okText: 'Kirim ulang' }))) return;
+      btn.disabled = true;
+      try {
+        toast((await api('POST', `/admin/orders/${btn.dataset.dispatchOrder}/dispatch`)).message);
+        reload();
+      } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
     });
 
     ordersTable.addEventListener('click', async (e) => {
@@ -1244,7 +1274,7 @@
 
     live.on((channel, d) => {
       if (channel === 'resync') { reload(); return refreshPay(); }
-      if (channel !== 'order') return;
+      if (channel !== 'order' || d.type === 'dispatch') return; // info pengiriman ke server khusus admin
       refreshPay(); // order baru / dihapus / status bayar berubah -> tagihan ikut berubah
       if (d.type === 'updated' && d.order && patchRow(dt, d.order, { bump: true })) dt.draw(false);
       else reload();

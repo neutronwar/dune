@@ -37,9 +37,19 @@ async function migrateOrderPayment() {
   return modifiedCount;
 }
 
+// Server (menu Server) yang dibuat sebelum ada webhook -> beri token webhook
+async function migrateServerWebhook() {
+  const Server = require('../models/Server');
+  const servers = await Server.collection.find({ webhookToken: { $exists: false } }).project({ _id: 1 }).toArray();
+  for (const s of servers) await Server.collection.updateOne({ _id: s._id }, { $set: { webhookToken: Server.newWebhookToken() } });
+  if (servers.length) console.log(`  migrasi server: ${servers.length} server diberi token webhook`);
+  return servers.length;
+}
+
 async function runMigrations() {
   await migrateEmailToUsername();
   await migrateOrderPayment();
+  await migrateServerWebhook();
 }
 
-module.exports = { migrateEmailToUsername, migrateOrderPayment, runMigrations };
+module.exports = { migrateEmailToUsername, migrateOrderPayment, migrateServerWebhook, runMigrations };

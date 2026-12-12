@@ -9,7 +9,6 @@ const Order = require('../models/Order');
 const User = require('../models/User');
 const Payment = require('../models/Payment');
 const { proofPath } = require('../utils/proofs');
-const telegram = require('../telegram');
 const qris = require('../qris');
 const payConfig = require('../config/payment');
 const { escapeRegex, notFound, formatRupiah } = require('../utils/helpers');
@@ -41,7 +40,7 @@ const userIdsMatching = (search) => {
 async function summary() {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
-  const [unpaidCount, unpaidUsers, paid, paidToday, pending, awaiting, tg] = await Promise.all([
+  const [unpaidCount, unpaidUsers, paid, paidToday, pending, awaiting] = await Promise.all([
     Order.countDocuments(BILLABLE),
     Order.distinct('user', BILLABLE),
     Order.aggregate([{ $match: { paymentStatus: 'paid' } }, { $group: { _id: null, count: { $sum: 1 }, total: { $sum: paidValue } } }]),
@@ -51,7 +50,6 @@ async function summary() {
     ]),
     Payment.aggregate([{ $match: { status: 'pending', ...Payment.MANUAL } }, { $group: { _id: null, proofs: { $sum: 1 }, orders: { $sum: '$count' }, total: { $sum: '$amount' } } }]),
     Payment.countDocuments({ status: 'pending', gateway: 'duitku' }),
-    telegram.status().catch(() => ({ enabled: false, chats: 0 })),
   ]);
   return {
     price: Order.PRICE,
@@ -68,8 +66,6 @@ async function summary() {
     qrisAwaiting: awaiting, // QR Duitku yang belum dibayar
     gateway: payConfig.gateway,
     gatewayLabel: payConfig.gateway === 'duitku' ? `${payConfig.duitku.methodLabel} via Duitku${payConfig.duitku.sandbox ? ' (sandbox)' : ''}` : `Manual (${payConfig.method})`,
-    telegramEnabled: tg.enabled,
-    telegramChats: tg.chats,
   };
 }
 

@@ -4,9 +4,6 @@
     <h1>Pembayaran <span class="live" data-live>Live</span></h1>
     <p class="muted">Harga per order <strong data-pay-stat="price" data-money><%= formatRupiah(s.price) %></strong> · tagihan = order belum dibayar × harga</p>
     <p class="muted small">Metode pembayaran: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · order otomatis Lunas setelah QR dibayar<% } %></p>
-    <p class="muted small tg-status" data-tg-status>
-      <% if (s.telegramEnabled) { %>🔔 Telegram aktif · <span data-pay-stat="telegramChats"><%= s.telegramChats %></span> chat menerima notifikasi (ketik <code>/set</code> di chat bot untuk menambah)<% } else { %>🔕 Notifikasi Telegram nonaktif (isi TELEGRAM_BOT_TOKEN di .env)<% } %>
-    </p>
   </div>
 </div>
 

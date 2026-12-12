@@ -35,9 +35,32 @@ const orderSchema = new mongoose.Schema(
       default: null,
     },
     reportCount: { type: Number, default: 0, min: 0 },
+    // Pengiriman otomatis ke server API (menu Server), lihat src/dispatcher.js
+    //   queued  = menunggu server yang punya remaining & sedang kosong
+    //   sending = sedang dikirim (POST /api/link)
+    //   sent    = sudah diterima server; server dianggap sibuk sampai order Selesai/Dibatalkan/dihapus
+    dispatch: {
+      type: new mongoose.Schema(
+        {
+          status: { type: String, enum: ['queued', 'sending', 'sent'], default: 'queued' },
+          server: { type: mongoose.Schema.Types.ObjectId, ref: 'Server', default: null },
+          queuedAt: { type: Date, default: null },
+          sentAt: { type: Date, default: null },
+          jobId: { type: String, default: '' }, // ID job dari balasan server (jika ada)
+          response: { type: String, default: '' }, // balasan server (JSON, dipotong)
+          attempts: { type: Number, default: 0 }, // jumlah percobaan kirim yang gagal
+          lastError: { type: String, default: '' },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
   },
   { timestamps: true }
 );
+
+orderSchema.index({ 'dispatch.status': 1, createdAt: 1 });
+orderSchema.index({ 'dispatch.server': 1, status: 1 });
 
 // Code selalu mengikuti link
 orderSchema.pre('validate', function setCode() {

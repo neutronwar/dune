@@ -1,0 +1,77 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <a href="/admin/server" class="back">← Semua server</a>
+    <h1><%= server.name %></h1>
+    <p class="muted"><span class="code-text"><%= server.apiUrl %></span> · API key <%= server.keyHint %></p>
+  </div>
+  <button type="button" class="btn" data-reload-all>↻ Muat ulang</button>
+</div>
+
+<div class="server-detail" data-server-id="<%= server.id %>">
+  <section class="card" data-webhook>
+    <div class="card-head">
+      <h2>Webhook</h2>
+      <span class="muted small" data-webhook-meta></span>
+    </div>
+    <p class="muted small webhook-help">
+      Pasang link ini di server sebagai webhook hasil game. Setiap event <code>game_result</code> dengan <code>code</code> 0
+      menambah progres <strong>+1</strong> pada order yang code-nya sama dengan <code>urlCode</code>. Event yang dikirim ulang hanya dihitung sekali.
+    </p>
+    <div class="copy-field">
+      <input type="text" readonly value="<%= server.webhookUrl %>" data-webhook-url aria-label="Link webhook">
+      <button type="button" class="btn" data-copy-webhook>Salin</button>
+      <button type="button" class="btn btn-danger" data-regen-webhook>Buat link baru</button>
+    </div>
+    <div class="chips webhook-stats" data-webhook-stats></div>
+    <div class="chips webhook-stats" data-webhook-sources></div>
+    <div data-webhook-events><p class="muted">Memuat…</p></div>
+    <p class="muted small">Log disimpan <%= keepDays %> hari.</p>
+  </section>
+
+  <section class="card" data-panel="status">
+    <div class="card-head">
+      <h2>Status</h2>
+      <span class="muted small" data-panel-meta></span>
+    </div>
+    <div data-panel-body><p class="muted">Memuat…</p></div>
+  </section>
+
+  <section class="card" data-panel="remaining">
+    <div class="card-head">
+      <h2>Remaining</h2>
+      <span class="muted small" data-panel-meta></span>
+    </div>
+    <form class="toolbar" data-remaining-form>
+      <input type="search" name="tag" maxlength="100" placeholder="Tag (kosong = semua), mis. Farm">
+      <label class="check"><input type="checkbox" name="countsOnly"> Hanya jumlah</label>
+      <button class="btn">Tampilkan</button>
+    </form>
+    <div data-panel-body><p class="muted">Memuat…</p></div>
+  </section>
+
+  <section class="card" data-panel="jobs">
+    <div class="card-head">
+      <h2>Link jobs</h2>
+      <span class="muted small" data-panel-meta></span>
+    </div>
+    <form class="toolbar" data-job-form>
+      <input type="search" name="jobId" maxlength="200" placeholder="ID job, mis. 1" required>
+      <button class="btn">Lihat job</button>
+    </form>
+    <div data-panel-body><p class="muted">Memuat…</p></div>
+  </section>
+</div>
+
+<dialog id="job-dialog" class="dialog dialog-wide">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2>Job <span data-job-title></span></h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div data-job-body></div>
+  </div>
+</dialog>
+
+<script src="/js/server.js" defer></script>
+<%- include('../../partials/admin-end') %>

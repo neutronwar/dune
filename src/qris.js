@@ -14,7 +14,6 @@ const Payment = require('./models/Payment');
 const duitku = require('./duitku');
 const { duitku: cfg } = require('./config/payment');
 const { publish } = require('./realtime');
-const telegram = require('./telegram');
 
 const CHECK_EVERY_MS = 15 * 1000; // jarak minimal cek status ke Duitku per pembayaran
 const EXPIRE_GRACE_MS = 5 * 60 * 1000; // tunggu sebentar setelah QR habis sebelum order dilepas
@@ -74,19 +73,16 @@ async function settlePaid(paymentId, { reference } = {}) {
       { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price } }
     ));
   } else {
-    // Lunasi order yang masih Belum bayar. Order yang sudah masuk QR lain / sudah lunas dibiarkan (admin dicek lewat Telegram).
+    // Lunasi order yang masih Belum bayar. Order yang sudah masuk QR lain / sudah lunas dibiarkan (peringatan bayar ganda dicatat di log).
     ({ modifiedCount } = await Order.updateMany(
       { _id: { $in: payment.orders }, paymentStatus: 'unpaid' },
       { $set: { paymentStatus: 'paid', paidAt: now, paidAmount: payment.price, payment: payment._id } }
     ));
-    log(`pembayaran ${payment._id} masuk setelah kedaluwarsa: ${modifiedCount}/${payment.count} order dilunasi`);
+    log(`PERINGATAN: pembayaran ${payment._id} masuk setelah kedaluwarsa: ${modifiedCount}/${payment.count} order dilunasi, cek kemungkinan bayar ganda`);
   }
 
   notifyUser(payment.user?._id || payment.user);
   notifyAdmin(payment);
-  telegram
-    .notifyPayment(payment, payment.user, null, late ? { extra: `⚠️ Dibayar setelah QR kedaluwarsa: ${modifiedCount}/${payment.count} order dilunasi, cek kemungkinan bayar ganda.` } : {})
-    .catch(() => {});
   return payment;
 }
 
