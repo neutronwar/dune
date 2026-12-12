@@ -17,6 +17,10 @@
 //   - job baru dianggap selesai hanya jika server terlihat diam dua kali berturut-turut, berjarak >= IDLE_CONFIRM_MS;
 //   - "Kirim ke server" pada order yang sedang dipegang server tidak melepasnya: order dikirim lagi setelah job berjalan selesai.
 //
+// Satu order satu server: setelah pertama kali berhasil dikirim, order terikat ke server itu (dispatch.assignedServer).
+// Job berikutnya hanya dikirim ke server yang sama; jika server itu sibuk/offline/remaining habis, order menunggu.
+// Ikatan dilepas hanya jika server tersebut dihapus.
+//
 // Dispatcher berjalan saat ada perubahan order (event realtime), saat server ditambah/diubah, dan tiap 30 detik.
 const Order = require('./models/Order');
 const Server = require('./models/Server');
@@ -44,7 +48,7 @@ const notify = (order) => publish('order', { type: 'dispatch', order: { id: Stri
 function queueSet() {
   return {
     dispatch: {
-      status: 'queued', server: null, queuedAt: new Date(), sentAt: null, jobId: '', response: '',
+      status: 'queued', server: null, assignedServer: null, queuedAt: new Date(), sentAt: null, jobId: '', response: '',
       attempts: 0, lastError: '', sends: 0, clicksAtSend: 0, idleJobs: 0,
     },
   };
@@ -70,9 +74,12 @@ async function queue(orderId) {
     }
   }
 
+  // Server tetap order ini (jika pernah dikirim) dipertahankan
+  const set = queueSet();
+  set.dispatch.assignedServer = assignedOf(current);
   const order = await Order.findOneAndUpdate(
     { _id: current._id, status: { $in: ACTIVE }, 'dispatch.status': { $ne: 'sending' } },
-    { $set: queueSet() },
+    { $set: set },
     { returnDocument: 'after' }
   );
   if (order) {
@@ -82,6 +89,12 @@ async function queue(orderId) {
     kick();
   }
   return order || current;
+}
+
+// Server tetap order: assignedServer, atau (order lama sebelum fitur ini) server terakhir yang dikirimi
+function assignedOf(order) {
+  const d = order.dispatch || {};
+  return d.assignedServer || ((d.sends || 0) > 0 && d.server) || null;
 }
 
 // Apakah job order yang dipegang server masih berjalan
@@ -136,12 +149,13 @@ async function reviewHeld(serversById) {
 
     if (!server) {
       // Server sudah dihapus: antrekan lagi ke server lain
-      await requeue(order, 'Server tujuan dihapus.');
+      await requeue(order, 'Server tujuan dihapus.', { release: true });
       log(`job ${order.dispatch.jobId || '-'} order ${order.code || order._id}: server tujuan dihapus (${order.clicks || 0}/${order.target}), kirim ke server lain`);
       continue;
     }
     if (order.dispatch.status === 'sending' || age < GRACE_MS) {
       busy.add(sid);
+      if (age < GRACE_MS) wakeIn(GRACE_MS - age + 500); // cek lagi tepat setelah masa tunggu habis
       continue;
     }
     // Dibaca langsung dari server (tanpa cache): angka lama bisa membuat job dianggap selesai/berjalan padahal tidak
@@ -156,7 +170,7 @@ async function reviewHeld(serversById) {
     if (!idleSince.has(oid)) idleSince.set(oid, Date.now());
     if (Date.now() - idleSince.get(oid) < IDLE_CONFIRM_MS) {
       busy.add(sid);
-      setTimeout(kick, IDLE_CONFIRM_MS + 500).unref?.();
+      wakeIn(IDLE_CONFIRM_MS - (Date.now() - idleSince.get(oid)) + 500);
       continue;
     }
     idleSince.delete(oid);
@@ -185,14 +199,16 @@ async function reviewHeld(serversById) {
   return busy;
 }
 
-// Kembalikan order ke antrean (urutan antrean lama tetap, jadi didahulukan)
-async function requeue(order, lastError, { idleJobs } = {}) {
+// Kembalikan order ke antrean (urutan antrean lama tetap, jadi didahulukan). Server tetapnya dipertahankan,
+// kecuali release (server dihapus).
+async function requeue(order, lastError, { idleJobs, release = false } = {}) {
   await Order.updateOne(
     { _id: order._id, 'dispatch.status': order.dispatch.status },
     {
       $set: {
         'dispatch.status': 'queued',
         'dispatch.server': null,
+        'dispatch.assignedServer': release ? null : assignedOf(order),
         'dispatch.lastError': lastError,
         ...(idleJobs !== undefined ? { 'dispatch.idleJobs': idleJobs } : {}),
       },
@@ -221,13 +237,31 @@ async function cycle() {
   const candidates = checked.filter((c) => c.count > 0 && !(c.inProgress > 0)).sort((a, b) => b.count - a.count);
 
   for (const order of queued) {
-    const c = candidates.shift();
-    if (!c) break;
+    if (!candidates.length) break;
+    let assigned = String(order.dispatch.assignedServer || '');
+    if (assigned && !serversById.has(assigned)) {
+      // Server tetapnya sudah dihapus: boleh ke server lain
+      await Order.updateOne({ _id: order._id, 'dispatch.status': 'queued' }, { $set: { 'dispatch.assignedServer': null } });
+      log(`order ${order.code || order._id}: server tetapnya dihapus, boleh dikirim ke server lain`);
+      assigned = '';
+    }
+    let c;
+    if (assigned) {
+      // Hanya ke server tetapnya; jika server itu belum siap, order menunggu
+      const i = candidates.findIndex((x) => String(x.server._id) === assigned);
+      if (i < 0) continue;
+      [c] = candidates.splice(i, 1);
+    } else {
+      c = candidates.shift();
+    }
     const sid = String(c.server._id);
 
     // Klaim order (atomik) agar tidak terkirim dua kali
     const claimed = await Order.findOneAndUpdate(
-      { _id: order._id, 'dispatch.status': 'queued', status: { $in: ACTIVE } },
+      {
+        _id: order._id, 'dispatch.status': 'queued', status: { $in: ACTIVE },
+        'dispatch.assignedServer': assigned ? c.server._id : { $in: [null, c.server._id] },
+      },
       { $set: { 'dispatch.status': 'sending', 'dispatch.server': c.server._id } },
       { returnDocument: 'after' }
     );
@@ -244,6 +278,7 @@ async function cycle() {
         {
           $set: {
             'dispatch.status': 'sent',
+            'dispatch.assignedServer': c.server._id,
             'dispatch.sentAt': new Date(),
             'dispatch.jobId': serverApi.jobIdOf(data),
             'dispatch.response': (typeof data === 'string' ? data : JSON.stringify(data ?? '')).slice(0, 2000),
@@ -298,6 +333,18 @@ let kickTimer = null;
 function kick() {
   clearTimeout(kickTimer);
   kickTimer = setTimeout(run, 300);
+}
+
+// Jadwalkan satu putaran lagi dalam ms (satu timer saja; yang paling cepat dipakai)
+let wakeTimer = null;
+let wakeAt = 0;
+function wakeIn(ms) {
+  const at = Date.now() + Math.max(0, ms);
+  if (wakeTimer && wakeAt <= at) return;
+  clearTimeout(wakeTimer);
+  wakeAt = at;
+  wakeTimer = setTimeout(() => { wakeTimer = null; wakeAt = 0; kick(); }, at - Date.now());
+  wakeTimer.unref?.();
 }
 
 let started = false;

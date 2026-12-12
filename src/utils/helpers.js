@@ -24,6 +24,20 @@ function safeRedirect(target, fallback) {
   return fallback;
 }
 
+// Terima "example.com/x" atau "https://example.com/x"; hanya http/https. Mengembalikan null jika tidak valid.
+function normalizeLink(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 2048) return null;
+  let url;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.')) return null;
+  return url.toString();
+}
+
 function notFound(message = 'Data tidak ditemukan.') {
   return Object.assign(new Error(message), { status: 404 });
 }
@@ -39,4 +53,4 @@ function codeFromSearch(q) {
 
 const formatRupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
 
-module.exports = { STATUS_LABEL, initials, escapeRegex, safeRedirect, notFound, codeFromSearch, formatRupiah };
+module.exports = { STATUS_LABEL, initials, escapeRegex, safeRedirect, notFound, codeFromSearch, formatRupiah, normalizeLink };

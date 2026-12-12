@@ -46,6 +46,9 @@ const orderSchema = new mongoose.Schema(
         {
           status: { type: String, enum: ['queued', 'sending', 'sent', 'stalled'], default: 'queued' },
           server: { type: mongoose.Schema.Types.ObjectId, ref: 'Server', default: null },
+          // Server tetap order ini: diisi saat pertama kali berhasil dikirim. Job berikutnya (kirim ulang, lapor kurang,
+          // Kirim ulang dari admin) hanya dikirim ke server ini, tidak ke server lain. Dilepas hanya jika server dihapus.
+          assignedServer: { type: mongoose.Schema.Types.ObjectId, ref: 'Server', default: null },
           queuedAt: { type: Date, default: null },
           sentAt: { type: Date, default: null },
           jobId: { type: String, default: '' }, // ID job dari balasan server (jika ada)

@@ -4,7 +4,8 @@ const Order = require('../models/Order');
 const Payment = require('../models/Payment');
 const { removeProof } = require('../utils/proofs');
 const { requireAdmin } = require('../middleware/auth');
-const { escapeRegex, notFound, safeRedirect, codeFromSearch } = require('../utils/helpers');
+const mongoose = require('mongoose');
+const { escapeRegex, notFound, safeRedirect, codeFromSearch, normalizeLink } = require('../utils/helpers');
 const { publishOrder, publishUser, orderPayload } = require('../realtime');
 const dispatcher = require('../dispatcher');
 
@@ -55,6 +56,7 @@ const orderRow = (o) => ({
     ? {
       status: o.dispatch.status,
       server: o.dispatch.server && o.dispatch.server.name ? o.dispatch.server.name : null,
+      assignedServer: o.dispatch.assignedServer && o.dispatch.assignedServer.name ? o.dispatch.assignedServer.name : null,
       jobId: o.dispatch.jobId || '',
       attempts: o.dispatch.attempts || 0,
       sends: o.dispatch.sends || 0,
@@ -229,9 +231,61 @@ router.delete('/users/:id', async (req, res) => {
 
 /* -------------------------------- Orders ------------------------------- */
 
-router.get('/orders', (req, res) => {
+router.get('/orders', async (req, res) => {
   const status = Order.STATUSES.includes(req.query.status) ? req.query.status : '';
-  res.render('admin/orders/index', { title: 'Kelola Order', status });
+  // Pilihan user untuk form "Tambah order"
+  const users = await User.find().sort({ name: 1 }).select('name username role');
+  res.render('admin/orders/index', {
+    title: 'Kelola Order',
+    status,
+    users: users.map((u) => ({ id: String(u._id), name: u.name, username: u.username, role: u.role })),
+    me: String(req.user._id),
+    defaultTarget: Order.DEFAULT_TARGET,
+  });
+});
+
+const MAX_ORDER_LINKS = 100;
+
+// Tambah order dari admin: satu link per baris (maks MAX_ORDER_LINKS), untuk user yang dipilih
+router.post('/orders', async (req, res) => {
+  const back = '/admin/orders';
+  const fail = (message, status = 422) => reply(req, res, { ok: false, status, message, redirect: back });
+
+  if (!mongoose.isValidObjectId(req.body.user)) return fail('Pilih user pemilik order.');
+  const user = await User.findById(req.body.user).select('name username');
+  if (!user) return fail('User tidak ditemukan.');
+
+  const lines = String(req.body.links || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return fail('Isi minimal satu link order.');
+  if (lines.length > MAX_ORDER_LINKS) return fail(`Maksimal ${MAX_ORDER_LINKS} link sekali tambah (ada ${lines.length}).`);
+  const links = lines.map((l) => normalizeLink(l));
+  const bad = links.map((l, i) => (!l || !Order.extractCode(l) ? i + 1 : 0)).filter(Boolean);
+  if (bad.length) {
+    return fail(`Link baris ${bad.slice(0, 10).join(', ')}${bad.length > 10 ? ', …' : ''} tidak valid. Link harus memiliki code, contoh: https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi`);
+  }
+
+  const target = parseInt(req.body.target, 10) || Order.DEFAULT_TARGET;
+  if (target < 1 || target > 1000) return fail('Target klik harus 1–1000.');
+  const paid = req.body.paymentStatus === 'paid';
+  const dispatch = req.body.dispatch === 'on' || req.body.dispatch === 'true';
+
+  const orders = await Order.create(links.map((link) => ({
+    user: user._id,
+    link,
+    target,
+    ...(paid ? { paymentStatus: 'paid', paidAt: new Date(), paidAmount: Order.PRICE } : {}),
+    // Kirim otomatis ke server API (src/dispatcher.js); tanpa ini order hanya bisa diproses manual / "Kirim ke server"
+    ...(dispatch ? dispatcher.queueSet() : {}),
+  })));
+  orders.forEach((o) => publishOrder('created', o));
+  if (dispatch) dispatcher.kick();
+
+  const n = orders.length;
+  reply(req, res, {
+    message: `${n} order ditambahkan untuk ${user.name}${dispatch ? ' dan masuk antrean server' : ''}.`,
+    redirect: back,
+    data: { count: n },
+  });
 });
 
 router.get('/api/orders', async (req, res) => {
@@ -251,7 +305,7 @@ router.get('/api/orders', async (req, res) => {
   const [recordsTotal, recordsFiltered, orders] = await Promise.all([
     Order.countDocuments(base),
     Order.countDocuments(filter),
-    Order.find(filter).sort(p.sort).skip(p.start).limit(p.length).populate('user', 'name username').populate('dispatch.server', 'name'),
+    Order.find(filter).sort(p.sort).skip(p.start).limit(p.length).populate('user', 'name username').populate('dispatch.server', 'name').populate('dispatch.assignedServer', 'name'),
   ]);
   res.json({ draw: p.draw, recordsTotal, recordsFiltered, data: orders.map(orderRow) });
 });
@@ -274,7 +328,11 @@ router.post('/orders/:id/dispatch', async (req, res) => {
     if (!exists) throw notFound();
     return reply(req, res, { ok: false, status: 409, message: 'Hanya order Menunggu/Diproses yang bisa dikirim ke server.', redirect: back });
   }
-  reply(req, res, { message: 'Order masuk antrean dan akan dikirim ke server yang kosong.', redirect: back });
+  const pinned = order.dispatch && (order.dispatch.assignedServer || order.dispatch.server);
+  reply(req, res, {
+    message: pinned ? 'Order akan dikirim lagi ke server yang sama setelah server itu kosong.' : 'Order masuk antrean dan akan dikirim ke server yang kosong.',
+    redirect: back,
+  });
 });
 
 router.patch('/orders/:id/status', async (req, res) => {

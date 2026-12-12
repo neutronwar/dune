@@ -100,6 +100,7 @@
       if (d.status === 'stalled') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Pengiriman ulang dihentikan')}">⚠ Macet di server</span>`;
       if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Mengirim ke ${esc(d.server || 'server')}…</span>`;
       const fail = d.attempts ? ` · gagal ${d.attempts}×` : '';
+      if (d.assignedServer) return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || `Order ini hanya dikirim ke ${d.assignedServer}: menunggu server itu kosong`)}">⏳ Menunggu ${esc(d.assignedServer)}${fail}</span>`;
       return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Menunggu server yang punya remaining dan sedang kosong')}">⏳ Antre server${fail}</span>`;
     },
   };
@@ -243,7 +244,7 @@
             const active = ['pending', 'processing'].includes(o.status);
             const canSend = active && (!o.dispatch || ['sent', 'stalled'].includes(o.dispatch.status));
             const send = canSend
-              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="Kirim order ini ke server yang punya remaining dan sedang kosong">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
+              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? `Kirim lagi ke ${esc(o.dispatch.assignedServer || o.dispatch.server)} (order tidak dipindah ke server lain)` : 'Kirim order ini ke server yang punya remaining dan sedang kosong'}">${o.dispatch ? 'Kirim ulang' : 'Kirim ke server'}</button>`
               : '';
             return `${send}<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Hapus</button>`;
           },
@@ -289,11 +290,39 @@
       }
     });
 
+    // Tambah order dari admin
+    const orderForm = document.querySelector('[data-order-form]');
+    if (orderForm) {
+      const formError = orderForm.querySelector('[data-order-form-error]');
+      orderForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const btn = orderForm.querySelector('[data-order-submit]');
+        const f = orderForm.elements;
+        formError.hidden = true;
+        btn.disabled = true;
+        try {
+          const r = await api('POST', '/admin/orders', {
+            user: f.user.value, links: f.links.value, target: f.target.value,
+            paymentStatus: f.paymentStatus.value, dispatch: f.dispatch.checked ? 'on' : '',
+          });
+          toast(r.message);
+          f.links.value = '';
+          orderForm.closest('dialog').close();
+          dt.ajax.reload();
+        } catch (err) {
+          formError.textContent = err.message;
+          formError.hidden = false;
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
     ordersTable.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-dispatch-order]');
       if (!btn) return;
       if (btn.textContent === 'Kirim ulang'
-        && !(await confirmUI({ title: 'Kirim ulang order?', message: 'Order ini sudah dikirim ke server. Kirim ulang akan mengirimnya lagi ke server yang sedang kosong.', okText: 'Kirim ulang' }))) return;
+        && !(await confirmUI({ title: 'Kirim ulang order?', message: 'Order ini sudah dikirim ke server. Kirim ulang akan mengirimnya lagi ke server yang sama setelah server itu kosong (tidak dipindah ke server lain).', okText: 'Kirim ulang' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/orders/${btn.dataset.dispatchOrder}/dispatch`)).message);

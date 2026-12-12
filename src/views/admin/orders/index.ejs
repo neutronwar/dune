@@ -4,7 +4,46 @@
     <h1>Order <span class="live" data-live>Live</span></h1>
     <p class="muted"><span data-total>–</span> order ditemukan</p>
   </div>
+  <button type="button" class="btn btn-primary" data-open="order-dialog">+ Tambah order</button>
 </div>
+
+<dialog id="order-dialog" class="dialog">
+  <form class="form" data-order-form novalidate>
+    <div class="dialog-head">
+      <h2>Tambah order</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Tutup">✕</button>
+    </div>
+    <div class="alert alert-error" data-order-form-error hidden></div>
+    <label>User pemilik order
+      <select name="user" required>
+        <option value="">Pilih user…</option>
+        <% users.forEach((u) => { %>
+          <option value="<%= u.id %>"><%= u.name %> (@<%= u.username %>)<%= u.role === 'admin' ? ' · admin' : '' %><%= u.id === me ? ' · saya' : '' %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Link order
+      <textarea name="links" rows="5" required placeholder="https://lordsmobile.igg.com/event/crystal_rain_game/?code=19774_2347fi" spellcheck="false"></textarea>
+      <small class="muted field-hint">Satu link per baris (maks 100). Setiap link harus memiliki <code>?code=</code>; tiap baris jadi satu order.</small>
+    </label>
+    <div class="form-row">
+      <label>Target klik
+        <input type="number" name="target" min="1" max="1000" value="<%= defaultTarget %>" required>
+      </label>
+      <label>Pembayaran
+        <select name="paymentStatus">
+          <option value="unpaid">Belum bayar (ditagihkan ke user)</option>
+          <option value="paid">Lunas</option>
+        </select>
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" name="dispatch" checked> Kirim otomatis ke server</label>
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Batal</button>
+      <button class="btn btn-primary" data-order-submit>Tambah</button>
+    </div>
+  </form>
+</dialog>
 
 <nav class="tabs">
   <a href="/admin/orders" data-status-tab="" class="<%= !status ? 'active' : '' %>">Semua</a>

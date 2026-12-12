@@ -7,26 +7,12 @@ const { requireAuth } = require('../middleware/auth');
 const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
 const { detectImage, saveProof, removeProof } = require('../utils/proofs');
-const { formatRupiah } = require('../utils/helpers');
+const { formatRupiah, normalizeLink } = require('../utils/helpers');
 const qris = require('../qris');
 const dispatcher = require('../dispatcher');
 const duitku = require('../duitku');
 
 const router = express.Router();
-
-// Terima "example.com/x" atau "https://example.com/x"; hanya http/https
-function normalizeLink(raw) {
-  const s = String(raw || '').trim();
-  if (!s || s.length > 2048) return null;
-  let url;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`);
-  } catch {
-    return null;
-  }
-  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname.includes('.')) return null;
-  return url.toString();
-}
 
 // Data pembayaran untuk view (tanpa API key)
 const payView = {
