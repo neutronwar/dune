@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %>DuneEvent</title>
 <% (typeof styles !== 'undefined' ? styles : []).forEach((href) => { %>
-  <link rel="stylesheet" href="<%= href %>">
+  <link rel="stylesheet" href="<%= (typeof asset === 'function' ? asset(href) : href) %>">
 <% }) %>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="<%= (typeof asset === 'function' ? asset('/css/style.css') : '/css/style.css') %>">
 </head>
 <body>

@@ -58,5 +58,5 @@
 </div>
 
 <script type="application/json" id="server-list"><%- JSON.stringify(servers).replace(/</g, '\\u003c') %></script>
-<script src="/js/server.js" defer></script>
+<script src="<%= asset('/js/server.js') %>" defer></script>
 <%- include('../../partials/admin-end') %>

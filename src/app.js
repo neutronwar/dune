@@ -13,6 +13,7 @@ const { sseHandler } = require('./realtime');
 const qris = require('./qris');
 const dispatcher = require('./dispatcher');
 const helpers = require('./utils/helpers');
+const { asset } = require('./utils/assets');
 
 const isProd = process.env.NODE_ENV === 'production';
 const PORT = process.env.PORT || 3000;
@@ -83,7 +84,7 @@ app.use((req, res, next) => {
     req.session.flash = { ...(req.session.flash || {}), [type]: message };
   };
   res.locals.currentPath = req.path;
-  Object.assign(res.locals, helpers);
+  Object.assign(res.locals, helpers, { asset });
   next();
 });
 

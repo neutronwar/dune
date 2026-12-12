@@ -1,6 +1,6 @@
-  <script src="/js/app.js"></script>
+  <script src="<%= (typeof asset === 'function' ? asset('/js/app.js') : '/js/app.js') %>"></script>
 <% (typeof scripts !== 'undefined' ? scripts : []).forEach((src) => { %>
-  <script src="<%= src %>"></script>
+  <script src="<%= (typeof asset === 'function' ? asset(src) : src) %>"></script>
 <% }) %>
 </body>
 </html>
