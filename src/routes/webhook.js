@@ -98,12 +98,40 @@ async function countOrder(code) {
 }
 
 // Body JSON (apa pun Content-Type-nya); JSON rusak dibalas 400, bukan halaman error
+// Body dibaca mentah lalu diurai sendiri: JSON (Content-Type apa pun), atau field form (a=1&b=2) jika bukan JSON.
+// Router ini dipasang sebelum parser global di app.js, jadi body tidak keburu diurai sebagai form.
+function parseBody(text) {
+  const s = String(text || '').trim();
+  if (!s) return undefined;
+  try {
+    return JSON.parse(s);
+  } catch {
+    /* bukan JSON */
+  }
+  if (/^[^=&\s]+=/.test(s)) {
+    const params = new URLSearchParams(s);
+    // Form berisi satu field JSON, mis. payload={"event":...}
+    for (const k of ['payload', 'data', 'json']) {
+      const v = params.get(k);
+      if (v) try { return JSON.parse(v); } catch { /* lanjut */ }
+    }
+    return Object.fromEntries(params);
+  }
+  return null;
+}
+
 const jsonBody = (req, res, next) =>
-  express.json({ limit: '100kb', type: () => true })(req, res, (err) => {
+  express.text({ limit: '100kb', type: () => true })(req, res, (err) => {
     if (err) {
-      log(`ditolak 400 (body bukan JSON, Content-Type: ${req.get('content-type') || '-'}) dari ${clientIp(req)}`);
+      log(`ditolak 400 (body tidak terbaca: ${err.message}) dari ${clientIp(req)}`);
+      return res.status(400).json({ ok: false, error: 'Body tidak bisa dibaca.' });
+    }
+    const body = parseBody(req.body);
+    if (body === null) {
+      log(`ditolak 400 (body bukan JSON/form, Content-Type: ${req.get('content-type') || '-'}) dari ${clientIp(req)}`);
       return res.status(400).json({ ok: false, error: 'Body harus JSON yang valid.' });
     }
+    req.body = body;
     next();
   });
 

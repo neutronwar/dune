@@ -34,6 +34,10 @@ const nm = (p) => path.join(__dirname, '..', 'node_modules', p);
 app.use('/vendor/datatables', express.static(nm('datatables.net/js')));
 app.use('/vendor/datatables', express.static(nm('datatables.net-dt/js')));
 app.use('/vendor/datatables', express.static(nm('datatables.net-dt/css')));
+// Link webhook server (menu Server): tanpa login, diamankan token di URL, diterima dari IP mana pun.
+// Dipasang sebelum parser form/session agar body diurai sendiri oleh routes/webhook.js.
+app.use('/webhook', require('./routes/webhook'));
+
 app.use(express.urlencoded({ extended: false }));
 // Express 5: req.body undefined jika request tanpa body (mis. DELETE via fetch)
 app.use((req, res, next) => {
@@ -92,9 +96,6 @@ app.get('/', (req, res) => {
 
 // Stream realtime (Server-Sent Events)
 app.get('/events', requireAuth, sseHandler);
-
-// Link webhook server (menu Server): tanpa login, diamankan token di URL
-app.use('/webhook', require('./routes/webhook'));
 
 app.use('/', require('./routes/auth'));
 app.use('/admin', require('./routes/admin'));
