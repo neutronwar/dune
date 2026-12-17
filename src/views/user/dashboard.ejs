@@ -42,7 +42,12 @@
     <div class="pay-summary" data-pay-summary>
       <div class="pay-line"><span>Unpaid orders</span><strong data-pay-count>–</strong></div>
       <div class="pay-line"><span>Price per order</span><strong data-pay-price><%= formatMoney(price, currency) %></strong></div>
-      <div class="pay-total"><span>Total bill</span><strong data-pay-total>–</strong></div>
+      <div class="pay-line"><span>Subtotal</span><strong data-pay-subtotal>–</strong></div>
+      <div class="pay-line pay-fee" data-pay-fee-line <%= pay.feePercent ? '' : 'hidden' %>>
+        <span><span data-pay-fee-label><%= pay.feeLabel %> (<%= pay.feePercent %>%)</span><small class="muted">Payment processing fee, charged on top of your bill</small></span>
+        <strong data-pay-fee>–</strong>
+      </div>
+      <div class="pay-total"><span>Total to pay</span><strong data-pay-total>–</strong></div>
       <p class="pay-formula muted small" data-pay-formula></p>
     </div>
     <ul class="pay-codes" data-pay-codes hidden></ul>
@@ -54,6 +59,7 @@
       <div class="qris-start" data-qris-start hidden>
         <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
         <p class="muted small">Click <b>Pay with QRIS</b>, then scan the QR with ShopeePay (or any other e-wallet / mobile banking app that supports QRIS). Orders become <b>Paid</b> automatically once payment succeeds, no proof upload needed.</p>
+        <% if (pay.feePercent) { %><p class="muted small">A <%= pay.feePercent %>% <%= pay.feeLabel.toLowerCase() %> is added to the QR amount.</p><% } %>
       </div>
       <div class="qris-box" data-qris-box hidden>
         <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
@@ -118,7 +124,7 @@
           <img alt="Payment proof preview" data-proof-preview hidden>
           <span class="proof-drop-text" data-proof-text><strong>📎 Upload payment proof</strong><br><span class="muted small"><%= pay.binance ? 'Screenshot of the Binance transaction details (amount, date, transaction ID/TxID)' : 'Screenshot/photo of the transfer' %> · JPG, PNG, or WEBP · max. <%= pay.proofMaxMb %> MB</span></span>
         </label>
-        <p class="muted small pay-note"><%= pay.binance ? 'Send USDT matching the total bill (network fees are paid by the sender), then upload the proof.' : 'Transfer the total bill amount, then submit the proof.' %> The admin will verify it and the order status changes to <b>Paid</b>.</p>
+        <p class="muted small pay-note"><%= pay.binance ? `Send USDT matching the total to pay${pay.feePercent ? ` (bill + ${pay.feePercent}% ${pay.feeLabel.toLowerCase()})` : ''}; network fees are paid by the sender. Then upload the proof.` : `Transfer the total to pay${pay.feePercent ? ` (bill + ${pay.feePercent}% ${pay.feeLabel.toLowerCase()})` : ''}, then submit the proof.` %> The admin will verify it and the order status changes to <b>Paid</b>.</p>
       </form>
     </div>
 

@@ -352,6 +352,8 @@ div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
 .pay-total { margin-top: .4rem; padding-top: .7rem; border-top: 1px dashed var(--border); font-size: 1.05rem; }
 .pay-total strong { font-size: 1.5rem; color: var(--primary); font-variant-numeric: tabular-nums; }
 .pay-formula { margin: .35rem 0 0; text-align: right; }
+.pay-fee > span { display: flex; flex-direction: column; }
+.pay-fee small { font-size: .78rem; }
 .pay-codes { list-style: none; margin: 0 0 .75rem; padding: 0; max-height: 200px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
 .pay-codes li { display: flex; justify-content: space-between; gap: .75rem; padding: .45rem .7rem; font-size: .88rem; border-bottom: 1px solid var(--border); }
 .pay-codes li:last-child { border-bottom: 0; }

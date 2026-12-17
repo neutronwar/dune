@@ -40,6 +40,13 @@ const config = {
     network: env('PAYMENT_USDT_NETWORK', 'TRC20') || 'TRC20',
   },
   proofMaxMb: Math.min(20, Math.max(1, parseInt(process.env.PROOF_MAX_MB, 10) || 5)),
+  // Biaya gateway (%) yang ditambahkan ke setiap pembayaran (QRIS, transfer manual, USDT): bayar = tagihan + fee.
+  // Fee dibulatkan ke atas sesuai desimal mata uang. 0 = tanpa fee.
+  feePercent: (() => {
+    const n = Number.parseFloat(env('PAYMENT_FEE_PERCENT', '1'));
+    return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 1;
+  })(),
+  feeLabel: env('PAYMENT_FEE_LABEL', 'Gateway fee') || 'Gateway fee',
   // Batas tagihan belum lunas per mata uang (0 = tanpa batas). User USD tidak bisa order lagi jika
   // tagihan belum lunas (Unpaid + bukti bayar menunggu verifikasi) + harga order baru melebihi batas ini.
   unpaidLimit: {

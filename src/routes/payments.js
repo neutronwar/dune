@@ -88,6 +88,8 @@ async function summary() {
     qrisAwaiting: awaiting, // QR Duitku yang belum dibayar
     gateway: payConfig.gateway,
     gatewayLabel: payConfig.gateway === 'duitku' ? `${payConfig.duitku.methodLabel} via Duitku${payConfig.duitku.sandbox ? ' (sandbox)' : ''}` : `Manual (${payConfig.method})`,
+    feePercent: payConfig.feePercent,
+    feeLabel: payConfig.feeLabel,
   };
 }
 
@@ -248,7 +250,8 @@ const paymentRow = (p) => ({
   user: p.user && p.user.name ? { id: String(p.user._id), name: p.user.name, username: p.user.username } : null,
   count: p.count,
   price: p.price,
-  amount: p.amount,
+  ...Payment.breakdown(p), // subtotal, fee, feePercent, feeLabel
+  amount: p.amount, // subtotal + fee gateway
   currency: p.currency || 'IDR',
   codes: p.codes,
   method: p.method,

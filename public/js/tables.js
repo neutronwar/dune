@@ -984,7 +984,10 @@
         { data: 'user', orderable: false, render: userCell },
         {
           data: 'amount', name: 'amount',
-          render: (v, t, p) => html.stack(`<strong class="money">${money(v, p.currency)}</strong>`, `${p.count} order(s)${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`),
+          render: (v, t, p) => html.stack(
+            `<strong class="money">${money(v, p.currency)}</strong>`,
+            `${p.count} order(s)${p.fee ? ` · incl. ${esc(p.feeLabel || 'gateway fee')} ${money(p.fee, p.currency)} (${p.feePercent}%)` : ''}${p.codes?.length ? ` · <span class="code-text">${esc(codesText(p.codes))}</span>` : ''}`
+          ),
         },
         {
           data: 'proofUrl', orderable: false,
@@ -1050,7 +1053,12 @@
       let body;
       const row = dtVerify?.row(`#row-${id}`).data();
       const details = row
-        ? [['User', row.user ? `${row.user.name} (@${row.user.username})` : '(deleted user)'], ['Bill', `${row.count} order(s)${row.price != null ? ` × ${money(row.price, row.currency)}` : ''}`], ['Total', money(row.amount, row.currency)]]
+        ? [
+          ['User', row.user ? `${row.user.name} (@${row.user.username})` : '(deleted user)'],
+          ['Bill', `${row.count} order(s)${row.price != null ? ` × ${money(row.price, row.currency)}` : ''} = ${money(row.subtotal ?? row.amount, row.currency)}`],
+          ...(row.fee ? [[`${row.feeLabel || 'Gateway fee'} (${row.feePercent}%)`, money(row.fee, row.currency)]] : []),
+          ['Total', money(row.amount, row.currency)],
+        ]
         : [];
       if (approve) {
         const ok = await confirmUI({ title: 'Approve payment?', message: 'All orders in this payment proof will be marked as Paid.', details, tone: 'success', okText: '✓ Approve' });
@@ -1077,7 +1085,7 @@
       proofDialog.querySelector('[data-proof-full]').href = row.proofUrl;
       proofDialog.querySelector('[data-proof-info]').innerHTML =
         `<div><strong>${row.user ? `${esc(row.user.name)} (@${esc(row.user.username)})` : '(deleted user)'}</strong> · ${esc(fmtDateTime(row.createdAt))}</div>
-         <div>${row.count} order(s)${row.price != null ? ` × ${money(row.price, row.currency)}` : ''} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
+         <div>${row.count} order(s)${row.price != null ? ` × ${money(row.price, row.currency)}` : ''}${row.fee ? ` + ${esc(row.feeLabel || 'gateway fee')} ${money(row.fee, row.currency)} (${row.feePercent}%)` : ''} = <strong class="money">${money(row.amount, row.currency)}</strong> · ${esc(row.method)}</div>
          ${row.codes?.length ? `<div class="code-text small">${esc(row.codes.filter(Boolean).join(', '))}</div>` : ''}
          <div>${reviewBadge(row)}</div>`;
       proofDialog.querySelectorAll('[data-proof-approve], [data-proof-reject]').forEach((b) => { b.hidden = row.status !== 'pending'; });
@@ -1273,7 +1281,7 @@
       const amount = document.querySelector('[data-pay-amount]');
       const cur = p.currency || 'IDR';
       const m = (n, c = cur) => money(n, c);
-      if (amount) amount.textContent = qr ? '· awaiting QRIS' : p.count ? `· ${m(p.total)}` : '';
+      if (amount) amount.textContent = qr ? '· awaiting QRIS' : p.count ? `· ${m(p.amount ?? p.total)}` : '';
       payBtn?.classList.toggle('has-bill', p.count > 0 || Boolean(qr));
 
       // QR sebelumnya baru saja lunas
@@ -1282,18 +1290,27 @@
 
       // Ringkasan: saat ada QR aktif, tampilkan isi QR tersebut
       const count = qr ? qr.count : p.count;
-      const total = qr ? qr.amount : p.total;
+      // Nominal dibayar = subtotal (jumlah harga order) + fee gateway
+      const src = qr
+        ? { subtotal: qr.subtotal ?? qr.amount, fee: qr.fee || 0, pct: qr.feePercent || 0, label: qr.feeLabel, total: qr.amount, cur: qr.currency }
+        : { subtotal: p.total, fee: p.fee || 0, pct: p.feePercent || 0, label: p.feeLabel, total: p.amount ?? p.total, cur };
       q('[data-pay-count]').textContent = `${count} order(s)`;
       // Harga per order disimpan di tiap order; null = harganya berbeda-beda
       const unit = qr ? qr.price : p.price;
-      const unitCur = qr ? qr.currency : cur;
       const times = (n, price, c) => (price != null ? `${n} × ${m(price, c)}` : `${n} order(s)`);
       const later = p.otherCount ? ` · ${p.otherCount} order(s) in another currency can be paid after this` : '';
-      q('[data-pay-price]').textContent = unit != null ? m(unit, unitCur) : 'Varies';
-      q('[data-pay-total]').textContent = qr ? m(total, qr.currency) : m(total);
+      const feeText = src.pct ? ` + ${src.pct}% fee` : '';
+      q('[data-pay-price]').textContent = unit != null ? m(unit, src.cur) : 'Varies';
+      q('[data-pay-subtotal]').textContent = m(src.subtotal, src.cur);
+      q('[data-pay-fee-line]').hidden = !src.pct;
+      if (src.pct) {
+        q('[data-pay-fee-label]').textContent = `${src.label || 'Gateway fee'} (${src.pct}%)`;
+        q('[data-pay-fee]').textContent = m(src.fee, src.cur);
+      }
+      q('[data-pay-total]').textContent = m(src.total, src.cur);
       q('[data-pay-formula]').textContent = qr
-        ? `${times(qr.count, qr.price, qr.currency)} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this QR is done` : ''}`
-        : p.count ? `${times(p.count, p.price, cur)} = ${m(p.total)}${later}` : 'No bills. All orders are paid.';
+        ? `${times(qr.count, qr.price, qr.currency)}${feeText} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this QR is done` : ''}`
+        : p.count ? `${times(p.count, p.price, cur)}${feeText} = ${m(src.total)}${later}` : 'No bills. All orders are paid.';
       const codes = q('[data-pay-codes]');
       const list = qr ? qr.codes.map((c) => ({ code: c })) : p.orders;
       codes.hidden = !list.length;
@@ -1315,7 +1332,7 @@
         lim.classList.toggle('is-full', !p.limit.canOrder);
       }
       // USDT (Binance): jumlah yang harus dikirim, 1 USDT = 1 USD
-      if (q('[data-pay-usdt]')) q('[data-pay-usdt]').textContent = `${Number(p.total || 0).toFixed(2)} USDT`;
+      if (q('[data-pay-usdt]')) q('[data-pay-usdt]').textContent = `${Number(p.amount ?? p.total ?? 0).toFixed(2)} USDT`;
       if (p.proofMaxMb) proofMaxMb = p.proofMaxMb;
 
       // Status pembayaran
@@ -1382,7 +1399,7 @@
       q('[data-qris-start]').hidden = Boolean(qr) || !p.count;
       q('[data-qris-box]').hidden = !qr;
       qrisCreate.hidden = qr ? !expired : !p.count;
-      qrisCreate.textContent = qr ? 'Create new QR' : `Pay ${money(p.total, p.currency)} with QRIS`;
+      qrisCreate.textContent = qr ? 'Create new QR' : `Pay ${money(p.amount ?? p.total, p.currency)} with QRIS`;
       if (qr) {
         const img = q('[data-qris-img]');
         const dl = q('[data-qris-download]');
@@ -1397,7 +1414,7 @@
         link.classList.toggle('btn-primary', !qr.qrImage);
         link.classList.toggle('btn-ghost', Boolean(qr.qrImage));
         q('[data-qris-amount]').textContent = money(qr.amount, qr.currency);
-        q('[data-qris-meta]').textContent = `${qr.count} order(s)${qr.reference ? ` · Ref ${qr.reference}` : ''}`;
+        q('[data-qris-meta]').textContent = `${qr.count} order(s)${qr.fee ? ` · incl. ${qr.feeLabel || 'gateway fee'} ${money(qr.fee, qr.currency)} (${qr.feePercent}%)` : ''}${qr.reference ? ` · Ref ${qr.reference}` : ''}`;
       }
       // Pantau selama dialog terbuka & QR masih menunggu
       if (qr && payDialog.open) {

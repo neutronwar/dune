@@ -49,4 +49,13 @@ function priceOf(user) {
 // Nominal tagihan: jumlah order x harga
 const amountFor = (count, { price, currency }) => roundMoney(count * price, currency);
 
-module.exports = { CURRENCIES, CURRENCY_CODES, DEFAULT_PRICE, normCurrency, roundMoney, formatMoney, formatTotals, addTotal, priceOf, amountFor };
+// Fee persen dari nominal, dibulatkan ke ATAS sesuai desimal mata uang (mis. 1% dari Rp10.050 = Rp101)
+function feeOf(amount, currency, percent) {
+  const cur = normCurrency(currency);
+  const f = 10 ** CURRENCIES[cur].decimals;
+  const raw = ((Number(amount) || 0) * (Number(percent) || 0) * f) / 100;
+  // toFixed menghilangkan galat floating point (mis. 3 x 0.01 = 3.0000000000000004) sebelum ceil
+  return raw > 0 ? Math.ceil(Number(raw.toFixed(6))) / f : 0;
+}
+
+module.exports = { CURRENCIES, CURRENCY_CODES, DEFAULT_PRICE, normCurrency, roundMoney, formatMoney, formatTotals, addTotal, priceOf, amountFor, feeOf };

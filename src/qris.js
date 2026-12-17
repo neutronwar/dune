@@ -31,7 +31,8 @@ async function qrisPayload(p) {
   return {
     id: String(p._id),
     price: p.price,
-    amount: p.amount,
+    ...Payment.breakdown(p), // subtotal, fee, feePercent, feeLabel
+    amount: p.amount, // subtotal + fee gateway (nominal QR)
     currency: p.currency || 'IDR',
     count: p.count,
     codes: p.codes,

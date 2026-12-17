@@ -29,6 +29,8 @@ function payViewOf(user, billCurrency = null) {
     name: how.name,
     binance: how.binance, // USD: tujuan USDT (Binance Pay ID / alamat deposit + jaringan)
     proofMaxMb: payConfig.proofMaxMb,
+    feePercent: payConfig.feePercent,
+    feeLabel: payConfig.feeLabel,
     price,
     currency,
   };
@@ -97,7 +99,12 @@ router.get('/api/payment', requireAuth, async (req, res) => {
     currency: pay.currency,
     // Harga per order tagihan ini (null jika berbeda-beda); tanpa tagihan: harga user saat ini
     price: bill.count ? bill.price : pay.price,
-    total: bill.total,
+    total: bill.total, // jumlah harga order (tanpa fee)
+    // Fee gateway & nominal yang harus dibayar (total + fee)
+    ...(() => {
+      const f = Payment.withFee(bill.total, pay.currency);
+      return { fee: f.fee, feePercent: f.feePercent, feeLabel: payConfig.feeLabel, amount: f.amount };
+    })(),
     otherCount: bill.otherCount, // order Unpaid bermata uang lain, dibayar setelah tagihan ini
     orders: orders.map((o) => ({ id: String(o._id), code: o.code, createdAt: o.createdAt })),
     // Tujuan transfer

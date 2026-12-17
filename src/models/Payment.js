@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
-const { CURRENCY_CODES, roundMoney } = require('../utils/money');
+const { CURRENCY_CODES, roundMoney, feeOf } = require('../utils/money');
+const payConfig = require('../config/payment');
 
 // Pembayaran user untuk melunasi tagihannya (order belum dibayar). Dua jenis:
 // - manual: user upload bukti transfer; admin menyetujui/menolak.
@@ -23,6 +24,11 @@ const paymentSchema = new mongoose.Schema(
     codes: [{ type: String }], // code order saat pembayaran dibuat (untuk riwayat)
     count: { type: Number, required: true, min: 0 },
     price: { type: Number, default: null, min: 0 }, // harga per order (dari order yang dibayar); null jika harganya berbeda-beda
+    // amount = nominal yang dibayar user = subtotal (jumlah harga order) + fee gateway.
+    // Data lama tanpa subtotal: subtotal = amount, fee = 0.
+    subtotal: { type: Number, default: null, min: 0 },
+    fee: { type: Number, default: 0, min: 0 },
+    feePercent: { type: Number, default: 0, min: 0 },
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, enum: CURRENCY_CODES, default: 'IDR' }, // mata uang price & amount
     method: { type: String, default: 'GoPay', maxlength: 50 },
@@ -58,8 +64,14 @@ paymentSchema.index({ createdAt: -1 });
 const Payment = mongoose.model('Payment', paymentSchema);
 Payment.STATUSES = PAYMENT_REVIEW;
 Payment.GATEWAYS = GATEWAYS;
+// Rincian nominal dari subtotal tagihan: { subtotal, fee, feePercent, amount } (amount = subtotal + fee gateway)
+Payment.withFee = (subtotal, currency) => {
+  const sub = roundMoney(subtotal, currency);
+  const fee = feeOf(sub, currency, payConfig.feePercent);
+  return { subtotal: sub, fee, feePercent: payConfig.feePercent, amount: roundMoney(sub + fee, currency) };
+};
 // Field tagihan pembayaran dari order yang dikunci (harga tersimpan di tiap order):
-// { orders, codes, count, price, amount, currency }; price null jika harga order berbeda-beda
+// { orders, codes, count, price, subtotal, fee, feePercent, amount, currency }; price null jika harga order berbeda-beda
 Payment.billOf = (orders, currency) => {
   const prices = orders.map((o) => Number(o.price) || 0);
   return {
@@ -67,10 +79,17 @@ Payment.billOf = (orders, currency) => {
     codes: orders.map((o) => o.code || ''),
     count: orders.length,
     price: prices.length && prices.every((p) => p === prices[0]) ? prices[0] : null,
-    amount: roundMoney(prices.reduce((a, b) => a + b, 0), currency),
+    ...Payment.withFee(prices.reduce((a, b) => a + b, 0), currency),
     currency,
   };
 };
+// Rincian untuk tampilan (data lama tanpa subtotal = tanpa fee)
+Payment.breakdown = (p) => ({
+  subtotal: p.subtotal ?? p.amount,
+  fee: p.fee || 0,
+  feePercent: p.feePercent || 0,
+  feeLabel: payConfig.feeLabel,
+});
 // Bukti manual (data lama tanpa field gateway dianggap manual)
 Payment.MANUAL = { gateway: { $ne: 'duitku' } };
 module.exports = Payment;
