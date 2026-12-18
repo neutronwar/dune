@@ -7,6 +7,31 @@
   <button type="button" class="btn btn-primary" data-open="order-dialog">+ Add order</button>
 </div>
 
+<% const closeIso = orderClose.at ? orderClose.at.toISOString() : ''; %>
+<section class="card deadline-card">
+  <form method="post" action="/admin/settings/order-close" class="deadline-form" data-deadline-form>
+    <div class="deadline-info">
+      <h2>Order deadline</h2>
+      <p class="muted small">
+        <% if (!orderClose.at) { %>
+          No deadline set: users can order at any time.
+        <% } else if (orderClose.closed) { %>
+          <span class="badge badge-danger">Closed</span> Orders closed since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. Users cannot place new orders.
+        <% } else { %>
+          <span class="badge badge-ok">Open</span> Users can order until <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.
+        <% } %>
+        Admins can still add orders here.
+      </p>
+    </div>
+    <div class="deadline-fields">
+      <input type="datetime-local" name="closeAtLocal" data-local-input="<%= closeIso %>" required aria-label="Order deadline">
+      <input type="hidden" name="closeAt">
+      <button class="btn btn-primary btn-sm"><%= orderClose.at ? 'Update' : 'Set deadline' %></button>
+      <% if (orderClose.at) { %><button class="btn btn-ghost btn-sm" name="action" value="clear" formnovalidate>Remove</button><% } %>
+    </div>
+  </form>
+</section>
+
 <dialog id="order-dialog" class="dialog">
   <form class="form" data-order-form novalidate>
     <div class="dialog-head">

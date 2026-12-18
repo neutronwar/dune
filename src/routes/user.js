@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const multer = require('multer');
 const Order = require('../models/Order');
 const Payment = require('../models/Payment');
+const Setting = require('../models/Setting');
 const { requireAuth } = require('../middleware/auth');
 const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
@@ -55,8 +56,8 @@ const limitError = (l) =>
 
 const renderPage = async (req, res, { status = 200, error = null, link = '' } = {}) => {
   const pay = payViewOf(req.user);
-  const limit = await unpaidLimitOf(req.user);
-  res.status(status).render('user/dashboard', { title: 'Orders', orderError: error, link, price: pay.price, currency: pay.currency, pay, limit });
+  const [limit, orderClose] = await Promise.all([unpaidLimitOf(req.user), Setting.orderClose()]);
+  res.status(status).render('user/dashboard', { title: 'Orders', orderError: error, link, price: pay.price, currency: pay.currency, pay, limit, orderClose });
 };
 
 router.get('/dashboard', requireAuth, (req, res) => renderPage(req, res));
@@ -279,6 +280,10 @@ router.post('/orders/:id/report', requireAuth, async (req, res) => {
 });
 
 router.post('/orders', requireAuth, async (req, res) => {
+  // Batas waktu order (diatur admin di menu Orders): setelah waktu itu order baru ditolak
+  if ((await Setting.orderClose()).closed) {
+    return renderPage(req, res, { status: 403, error: 'Orders are closed. New orders can no longer be placed.', link: String(req.body.link || '') });
+  }
   const link = normalizeLink(req.body.link);
   // Link wajib valid DAN memiliki parameter ?code=...; jika tidak, order tidak dibuat
   if (!link || !Order.extractCode(link)) {

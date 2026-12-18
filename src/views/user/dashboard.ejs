@@ -1,10 +1,15 @@
 <%- include('../partials/user-start') %>
-<section class="hero card">
+<% const closeIso = orderClose.at ? orderClose.at.toISOString() : ''; %>
+<section class="hero card" data-order-close="<%= closeIso %>">
   <div>
     <h1>Hello, <%= currentUser.name.split(' ')[0] %> 👋</h1>
     <p class="muted">Click the Order button, paste your link, then submit. You can track your order status below.</p>
+    <% if (orderClose.at) { %>
+    <p class="order-deadline" data-deadline-open <%= orderClose.closed ? 'hidden' : '' %>>⏰ Orders close on <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.</p>
+    <p class="order-deadline is-closed" data-deadline-closed <%= orderClose.closed ? '' : 'hidden' %>>⛔ Orders are closed since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. New orders can no longer be placed.</p>
+    <% } %>
   </div>
-  <button type="button" class="btn btn-primary btn-lg" data-open="order-dialog">+ Order</button>
+  <button type="button" class="btn btn-primary btn-lg" data-open="order-dialog" data-order-btn <%= orderClose.closed ? 'disabled' : '' %>>+ Order</button>
 </section>
 
 <dialog id="order-dialog" class="dialog" <%= orderError ? 'data-autoopen' : '' %>>
@@ -28,7 +33,7 @@
 
     <div class="form-actions">
       <button type="button" class="btn btn-ghost" data-close>Cancel</button>
-      <button class="btn btn-primary">Submit order</button>
+      <button class="btn btn-primary" data-order-btn <%= orderClose.closed ? 'disabled' : '' %>>Submit order</button>
     </div>
   </form>
 </dialog>

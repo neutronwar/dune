@@ -375,6 +375,14 @@ div.dt-container .dt-paging .dt-paging-button.disabled { opacity: .45; }
 .pay-binance .pay-method { background: #f0b90b; color: #1e2026; }
 .pay-binance .pay-account-row + .pay-account-row { margin-top: .6rem; }
 .order-limit { margin: 0 0 .8rem; }
+.hero .order-deadline { margin: .6rem 0 0; font-size: .9rem; color: var(--primary); }
+.order-deadline.is-closed { color: var(--danger); font-weight: 500; }
+.deadline-card { margin-bottom: 1rem; }
+.deadline-form { display: flex; justify-content: space-between; align-items: center; gap: .75rem 1rem; flex-wrap: wrap; }
+.deadline-info h2 { margin: 0 0 .2rem; font-size: 1rem; }
+.deadline-info p { margin: 0; }
+.deadline-fields { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.deadline-fields input[type="datetime-local"] { width: auto; }
 .order-limit.is-full { color: var(--danger); }
 .pay-usdt { margin: .35rem 0 .2rem; font-size: .95rem; }
 .pay-usdt strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }

@@ -210,3 +210,41 @@ document.querySelectorAll('select[data-currency-select]').forEach((select) => {
     price.placeholder = `Default ${select.selectedOptions[0]?.dataset.default || ''}`;
   });
 });
+
+// Waktu dari server (ISO) ditampilkan dalam zona waktu browser: <b data-local-time="2026-12-18T04:45:00.000Z">
+const fmtLocalTime = (iso) =>
+  new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
+document.querySelectorAll('[data-local-time]').forEach((el) => {
+  if (el.dataset.localTime) el.textContent = fmtLocalTime(el.dataset.localTime);
+});
+
+// Batas waktu order (admin): isian datetime-local memakai zona waktu browser, dikirim sebagai ISO
+document.querySelectorAll('form[data-deadline-form]').forEach((form) => {
+  const local = form.querySelector('[data-local-input]');
+  const pad = (n) => String(n).padStart(2, '0');
+  if (local.dataset.localInput) {
+    const d = new Date(local.dataset.localInput);
+    local.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  form.addEventListener('submit', (e) => {
+    const iso = local.value ? new Date(local.value) : null;
+    form.querySelector('[name="closeAt"]').value = e.submitter?.value !== 'clear' && iso && !Number.isNaN(iso.getTime()) ? iso.toISOString() : '';
+  });
+});
+
+// Batas waktu order (user): saat waktunya lewat, tombol order dimatikan tanpa memuat ulang halaman
+(() => {
+  const box = document.querySelector('[data-order-close]');
+  const at = box && Date.parse(box.dataset.orderClose);
+  if (!at) return;
+  const apply = () => {
+    const closed = Date.now() >= at;
+    box.querySelector('[data-deadline-open]')?.toggleAttribute('hidden', closed);
+    box.querySelector('[data-deadline-closed]')?.toggleAttribute('hidden', !closed);
+    document.querySelectorAll('[data-order-btn]').forEach((b) => { b.disabled = closed; });
+    return closed;
+  };
+  if (!apply()) {
+    const timer = setInterval(() => { if (apply()) clearInterval(timer); }, 5000);
+  }
+})();

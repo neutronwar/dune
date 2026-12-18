@@ -2,6 +2,7 @@ const express = require('express');
 const User = require('../models/User');
 const Order = require('../models/Order');
 const Payment = require('../models/Payment');
+const Setting = require('../models/Setting');
 const { removeProof } = require('../utils/proofs');
 const { requireAdmin } = require('../middleware/auth');
 const mongoose = require('mongoose');
@@ -288,10 +289,11 @@ router.delete('/users/:id', async (req, res) => {
 router.get('/orders', async (req, res) => {
   const status = Order.STATUSES.includes(req.query.status) ? req.query.status : '';
   // Pilihan user untuk form "Tambah order"
-  const users = await User.find().sort({ name: 1 }).select('name username role');
+  const [users, orderClose] = await Promise.all([User.find().sort({ name: 1 }).select('name username role'), Setting.orderClose()]);
   res.render('admin/orders/index', {
     title: 'Manage Orders',
     status,
+    orderClose,
     users: users.map((u) => ({ id: String(u._id), name: u.name, username: u.username, role: u.role })),
     me: String(req.user._id),
     defaultTarget: Order.DEFAULT_TARGET,
@@ -341,6 +343,25 @@ router.post('/orders', async (req, res) => {
     message: `${n} order(s) added for ${user.name}${dispatch ? ' and queued for a server' : ''}.`,
     redirect: back,
     data: { count: n },
+  });
+});
+
+// Batas waktu order: setelah waktu ini user tidak bisa membuat order baru.
+// closeAt = ISO dari browser (zona waktu admin); cadangan closeAtLocal (datetime-local, zona waktu server).
+router.post('/settings/order-close', async (req, res) => {
+  const back = '/admin/orders';
+  if (req.body.action === 'clear') {
+    await Setting.setOrderCloseAt(null);
+    return reply(req, res, { message: 'Order deadline removed. Users can order at any time.', redirect: back });
+  }
+  const at = new Date(String(req.body.closeAt || req.body.closeAtLocal || '').trim());
+  if (Number.isNaN(at.getTime())) {
+    return reply(req, res, { ok: false, status: 422, message: 'Enter a valid date and time for the order deadline.', redirect: back });
+  }
+  await Setting.setOrderCloseAt(at);
+  reply(req, res, {
+    message: at <= new Date() ? 'Order deadline saved. Orders are now closed for users.' : 'Order deadline saved. Users cannot order after that time.',
+    redirect: back,
   });
 });
 
