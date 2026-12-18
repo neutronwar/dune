@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 
 const ORDER_STATUSES = ['pending', 'processing', 'completed', 'cancelled'];
+// Status "tutup": order selesai/dibatalkan. Waktunya dicatat di closedAt (null selama order masih terbuka).
+const CLOSED_STATUSES = ['completed', 'cancelled'];
 const DEFAULT_TARGET = 10; // jumlah klik "Go to link" sampai order otomatis selesai
 // unpaid = belum bayar, pending = bukti bayar dikirim & menunggu verifikasi admin, paid = lunas
 const PAYMENT_STATUSES = ['unpaid', 'pending', 'paid'];
@@ -27,6 +29,8 @@ const orderSchema = new mongoose.Schema(
     link: { type: String, required: true, trim: true, maxlength: 2048 },
     code: { type: String, trim: true, maxlength: 200, default: null, index: true },
     status: { type: String, enum: ORDER_STATUSES, default: 'pending', index: true },
+    // Waktu order ditutup (jadi Completed/Cancelled); dikosongkan lagi jika order dibuka kembali
+    closedAt: { type: Date, default: null, index: true },
     clicks: { type: Number, default: 0, min: 0 },
     target: { type: Number, default: DEFAULT_TARGET, min: 1 },
     // Harga per order saat order dibuat (harga user saat itu); null hanya pada data lama sebelum migrasi
@@ -84,6 +88,13 @@ orderSchema.pre('validate', function setCode() {
   if (this.isModified('link')) this.code = extractCode(this.link);
 });
 
+// closedAt mengikuti status untuk order yang disimpan lewat save()/create()
+orderSchema.pre('validate', function setClosedAt() {
+  if (!this.isNew && !this.isModified('status')) return;
+  if (!CLOSED_STATUSES.includes(this.status)) this.closedAt = null;
+  else if (!this.closedAt || !this.isNew) this.closedAt = new Date();
+});
+
 /**
  * Catat satu klik "Go to link" secara atomik.
  * - Hanya order berstatus Menunggu/Diproses yang belum mencapai target yang dihitung.
@@ -98,7 +109,12 @@ orderSchema.statics.registerClick = async function registerClick(id) {
     { _id: id, status: { $in: ['pending', 'processing'] }, $expr: { $lt: [clicks, target] } },
     [
       { $set: { clicks: { $add: [clicks, 1] }, target, updatedAt: '$$NOW' } },
-      { $set: { status: { $cond: [{ $gte: ['$clicks', '$target'] }, 'completed', 'processing'] } } },
+      {
+        $set: {
+          status: { $cond: [{ $gte: ['$clicks', '$target'] }, 'completed', 'processing'] },
+          closedAt: { $cond: [{ $gte: ['$clicks', '$target'] }, '$$NOW', null] },
+        },
+      },
     ],
     { returnDocument: 'after', updatePipeline: true, timestamps: false }
   );
@@ -110,6 +126,7 @@ orderSchema.statics.registerClick = async function registerClick(id) {
 
 const Order = mongoose.model('Order', orderSchema);
 Order.STATUSES = ORDER_STATUSES;
+Order.CLOSED_STATUSES = CLOSED_STATUSES;
 Order.DEFAULT_TARGET = DEFAULT_TARGET;
 Order.PAYMENT_STATUSES = PAYMENT_STATUSES;
 Order.PRICE = ORDER_PRICE;
@@ -137,6 +154,20 @@ Order.paidPipeline = ({ now = new Date(), price = null, currency = null, set = {
   },
 ];
 Order.PIPELINE = { updatePipeline: true, timestamps: false };
+
+// Update pipeline untuk mengganti status. closedAt diisi waktu sekarang saat order ditutup
+// (Completed/Cancelled), tetap jika statusnya tidak berubah, dan dikosongkan saat order dibuka lagi.
+Order.statusPipeline = (status) => [
+  {
+    $set: {
+      status,
+      closedAt: CLOSED_STATUSES.includes(status)
+        ? { $cond: [{ $and: [{ $eq: ['$status', status] }, { $ne: [{ $ifNull: ['$closedAt', null] }, null] }] }, '$closedAt', '$$NOW'] }
+        : null,
+      updatedAt: '$$NOW',
+    },
+  },
+];
 
 /**
  * Tagihan Unpaid seorang user, dikelompokkan per mata uang order.

@@ -83,11 +83,26 @@ async function migrateOrderPrice() {
   return n;
 }
 
+// Order yang sudah Completed/Cancelled sebelum ada closedAt -> perkiraan waktu tutup = updatedAt terakhir
+async function migrateOrderClosedAt() {
+  const Order = require('../models/Order');
+  const col = Order.collection;
+  const missing = { closedAt: { $exists: false } };
+  const { modifiedCount } = await col.updateMany(
+    { ...missing, status: { $in: Order.CLOSED_STATUSES } },
+    [{ $set: { closedAt: { $ifNull: ['$updatedAt', '$createdAt'] } } }]
+  );
+  await col.updateMany(missing, { $set: { closedAt: null } });
+  if (modifiedCount) console.log(`  migrating orders: ${modifiedCount} closed orders given a close time`);
+  return modifiedCount;
+}
+
 async function runMigrations() {
   await migrateEmailToUsername();
   await migrateOrderPayment();
   await migrateServerWebhook();
   await migrateOrderPrice();
+  await migrateOrderClosedAt();
 }
 
-module.exports = { migrateEmailToUsername, migrateOrderPayment, migrateServerWebhook, migrateOrderPrice, runMigrations };
+module.exports = { migrateEmailToUsername, migrateOrderPayment, migrateServerWebhook, migrateOrderPrice, migrateOrderClosedAt, runMigrations };

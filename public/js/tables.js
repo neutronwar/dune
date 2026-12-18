@@ -239,6 +239,7 @@
       ajax: serverAjax('/admin/api/orders', () => ({ status })),
       columns: [
         { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
+        { data: 'closedAt', name: 'closedAt', defaultContent: null, render: (d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '<span class="muted">–</span>') },
         {
           data: 'user', orderable: false,
           render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(deleted)</span>'),
@@ -1200,6 +1201,10 @@
         // Member hanya melihat code; link disembunyikan (tidak dikirim server)
         { data: 'code', defaultContent: '', render: displayOnly((c) => (c ? `<span class="code-text">${esc(c)}</span>` : '<span class="muted">—</span>'), (c) => c || '') },
         { data: 'createdAt', render: (d, type) => (type === 'display' || type === 'filter' ? fmtDateTime(d) : new Date(d).getTime()) },
+        {
+          data: 'closedAt', defaultContent: null,
+          render: (d, type) => (type === 'display' ? (d ? fmtDateTime(d) : '<span class="muted">–</span>') : type === 'filter' ? (d ? fmtDateTime(d) : '') : d ? new Date(d).getTime() : 0),
+        },
         {
           data: 'status',
           render: (s, type, o) => (type === 'display' ? (o.report && s !== 'completed' ? `<div class="cell-stack">${html.badge(s)}<br>${html.reportChip(o)}</div>` : html.badge(s)) : type === 'filter' ? STATUS_LABEL[s] : s),

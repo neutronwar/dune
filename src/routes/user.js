@@ -263,7 +263,7 @@ router.post('/orders/:id/report', requireAuth, async (req, res) => {
   // Atomik: hanya jika masih Selesai (aman dari klik ganda)
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, user: req.user._id, status: 'completed' },
-    { $set: { status: 'processing', clicks: Math.max(0, target - short), report }, $inc: { reportCount: 1 } },
+    { $set: { status: 'processing', closedAt: null, clicks: Math.max(0, target - short), report }, $inc: { reportCount: 1 } },
     { returnDocument: 'after' }
   );
   if (!updated) return res.status(409).json({ ok: false, error: 'This order has already been reported or is being processed.' });

@@ -345,7 +345,7 @@ router.post('/orders', async (req, res) => {
 });
 
 router.get('/api/orders', async (req, res) => {
-  const p = dtParams(req.query, { createdAt: 'createdAt', link: 'link', status: 'status', clicks: 'clicks', paymentStatus: 'paymentStatus' }, { createdAt: -1 });
+  const p = dtParams(req.query, { createdAt: 'createdAt', closedAt: 'closedAt', link: 'link', status: 'status', clicks: 'clicks', paymentStatus: 'paymentStatus' }, { createdAt: -1 });
   const base = Order.STATUSES.includes(req.query.status) ? { status: req.query.status } : {};
   const filter = { ...base };
   // Jika yang dicari berupa link berisi code=, cari berdasarkan code-nya saja
@@ -398,7 +398,8 @@ router.patch('/orders/:id/status', async (req, res) => {
   if (!Order.STATUSES.includes(req.body.status)) {
     return reply(req, res, { ok: false, status: 422, message: 'Invalid status.', redirect: back });
   }
-  const order = await Order.findByIdAndUpdate(req.params.id, { status: req.body.status }, { returnDocument: 'after' });
+  if (!mongoose.isValidObjectId(req.params.id)) throw notFound();
+  const order = await Order.findByIdAndUpdate(req.params.id, Order.statusPipeline(req.body.status), { returnDocument: 'after', ...Order.PIPELINE });
   if (!order) throw notFound();
   publishOrder('updated', order);
   reply(req, res, { message: 'Order status updated.', redirect: back, data: { order: orderPayload(order) } });
