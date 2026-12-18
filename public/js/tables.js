@@ -1159,6 +1159,10 @@
         { data: 'link', className: 'link-cell link-cell-sm', render: displayOnly((l) => html.link(l, 32)) },
         { data: 'clicks', render: displayOnly((c, o) => html.progress(o)) },
         { data: 'status', render: displayOnly(html.badge) },
+        {
+          data: 'closedAt', defaultContent: null, className: 'nowrap',
+          render: displayOnly((d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '<span class="muted">–</span>'), (d) => (d ? new Date(d).getTime() : 0)),
+        },
       ],
     }));
 
