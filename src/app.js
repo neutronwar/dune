@@ -11,7 +11,9 @@ const { runMigrations } = require('./config/migrate');
 const { loadUser, requireAuth } = require('./middleware/auth');
 const { sseHandler } = require('./realtime');
 const qris = require('./qris');
+const usdt = require('./usdt');
 const dispatcher = require('./dispatcher');
+const candy = require('./candy');
 const helpers = require('./utils/helpers');
 const { asset } = require('./utils/assets');
 
@@ -35,7 +37,7 @@ const nm = (p) => path.join(__dirname, '..', 'node_modules', p);
 app.use('/vendor/datatables', express.static(nm('datatables.net/js')));
 app.use('/vendor/datatables', express.static(nm('datatables.net-dt/js')));
 app.use('/vendor/datatables', express.static(nm('datatables.net-dt/css')));
-// Link webhook server (menu Server): tanpa login, diamankan token di URL, diterima dari IP mana pun.
+// Link webhook server (menu Settings): tanpa login, diamankan token di URL, diterima dari IP mana pun.
 // Dipasang sebelum parser form/session agar body diurai sendiri oleh routes/webhook.js.
 app.use('/webhook', require('./routes/webhook'));
 
@@ -144,9 +146,11 @@ connectDB()
   .then(async (conn) => {
     sessionMiddleware = createSession(conn.getClient());
     await runMigrations();
-    app.listen(PORT, () => console.log(`DuneEvent running at http://localhost:${PORT}`));
+    await candy.start(); // tandai pengiriman candy yang terputus
+    app.listen(PORT, () => console.log(`Neural Event running at http://localhost:${PORT}`));
     qris.start(); // pembayaran QRIS Duitku (nonaktif jika DUITKU_MERCHANT_CODE / DUITKU_API_KEY kosong)
-    dispatcher.start(); // kirim order baru ke server API (menu Server)
+    usdt.start().catch((e) => console.error('[binance] start failed:', e.message)); // pembayaran USDT otomatis (nonaktif jika BINANCE_API_KEY / BINANCE_API_SECRET kosong)
+    dispatcher.start(); // kirim order baru ke server API (menu Settings)
   })
   .catch((err) => {
     console.error(explainDbError(err));

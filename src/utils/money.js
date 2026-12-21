@@ -46,6 +46,20 @@ function priceOf(user) {
   return { price: custom ? roundMoney(user.price, currency) : DEFAULT_PRICE[currency], currency, custom };
 }
 
+// Harga Popularity seorang user per 1.000 candy; null = belum diatur
+function candyPricesOf(user) {
+  const currency = normCurrency(user?.currency);
+  const of = (v) => (typeof v === 'number' && v >= 0 ? roundMoney(v, currency) : null);
+  return { candyCane: of(user?.candyPrices?.candyCane), winterGiftBox: of(user?.candyPrices?.winterGiftBox) };
+}
+
+// Total harga candy dari harga per 1.000, dibulatkan ke ATAS supaya jumlah kecil tidak menjadi gratis.
+// public/js/tables.js memakai hitungan yang sama untuk pratinjau total.
+function candyTotal(amount, unitPrice, currency) {
+  const f = 10 ** CURRENCIES[normCurrency(currency)].decimals;
+  return Math.ceil(Number(((amount * unitPrice * f) / 1000).toFixed(6))) / f;
+}
+
 // Nominal tagihan: jumlah order x harga
 const amountFor = (count, { price, currency }) => roundMoney(count * price, currency);
 
@@ -58,4 +72,4 @@ function feeOf(amount, currency, percent) {
   return raw > 0 ? Math.ceil(Number(raw.toFixed(6))) / f : 0;
 }
 
-module.exports = { CURRENCIES, CURRENCY_CODES, DEFAULT_PRICE, normCurrency, roundMoney, formatMoney, formatTotals, addTotal, priceOf, amountFor, feeOf };
+module.exports = { CURRENCIES, CURRENCY_CODES, DEFAULT_PRICE, normCurrency, roundMoney, formatMoney, formatTotals, addTotal, priceOf, candyPricesOf, candyTotal, amountFor, feeOf };

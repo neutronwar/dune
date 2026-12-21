@@ -1,10 +1,10 @@
-// Webhook hasil game (menu Server): POST /webhook
+// Webhook hasil game (menu Settings): POST /webhook
 // Server mengirim hasil game, mis.
 //   { "event": "game_result", "appId": "dune-3fa9c1", "host": "NAMA-PC", "appVersion": "2.2.1", "text": "🎮 Game finished — ...",
 //     "time": "2026-12-12T05:05:30.000Z", "iggId": 2185846002, "urlCode": "ABC123", "code": 0,
 //     "gems": 120, "marks": 3, "totalGems": 1450, "allMarks": 15, "playsLeft": 2 }
 // Versi lama juga mengirim "message"; semua field selain appId, event dan urlCode boleh tidak ada.
-// Server pengirim ditentukan dari "appId" (diisi di form server). Asal request (IP) tidak diverifikasi, hanya dicatat.
+// Server pengirim ditentukan dari "appId" (diisi di menu Settings). Asal request (IP) tidak diverifikasi, hanya dicatat.
 // Link lama POST /webhook/<token> tetap diterima; jika body berisi appId, appId yang dipakai.
 // Event game_result yang berhasil (code 0) menambah progres +1 pada order yang code-nya sama dengan urlCode
 // (logika sama dengan klik "Go to link": order jadi Diproses, lalu Selesai saat mencapai target).
@@ -69,7 +69,7 @@ async function findServer(req, res) {
     log(`rejected 404 (${who}) ${req.method}${what} from ${clientIp(req)}${lost}`);
     res.status(404).json({
       ok: false,
-      error: appId ? `appId "${appId}" is not registered. Match it with the App ID in the Servers menu.` : 'appId is required, e.g. {"appId": "dune-798e34", ...}.',
+      error: appId ? `appId "${appId}" is not registered. Match it with the App ID in the Settings menu.` : 'appId is required, e.g. {"appId": "dune-798e34", ...}.',
     });
   }
   return server;
@@ -77,12 +77,12 @@ async function findServer(req, res) {
 
 // Tambah progres +1 pada order aktif tertua dengan code ini
 async function countOrder(code) {
-  const candidates = await Order.find({ code, status: { $in: ['pending', 'processing'] } }).sort({ createdAt: 1 }).select('_id');
+  const candidates = await Order.find({ code, ...Order.LINK, status: { $in: ['pending', 'processing'] } }).sort({ createdAt: 1 }).select('_id');
   for (const c of candidates) {
     const r = await Order.registerClick(c._id);
     if (r && r.counted) return { result: 'counted', order: r.order };
   }
-  const latest = await Order.findOne({ code }).sort({ createdAt: -1 });
+  const latest = await Order.findOne({ code, ...Order.LINK }).sort({ createdAt: -1 });
   return { result: latest ? 'order_done' : 'no_order', order: latest };
 }
 

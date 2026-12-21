@@ -241,7 +241,7 @@ document.querySelectorAll('form[data-deadline-form]').forEach((form) => {
     const closed = Date.now() >= at;
     box.querySelector('[data-deadline-open]')?.toggleAttribute('hidden', closed);
     box.querySelector('[data-deadline-closed]')?.toggleAttribute('hidden', !closed);
-    document.querySelectorAll('[data-order-btn]').forEach((b) => { b.disabled = closed; });
+    if (closed) document.querySelectorAll('[data-order-btn]').forEach((b) => { b.disabled = true; });
     return closed;
   };
   if (!apply()) {

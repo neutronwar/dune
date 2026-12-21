@@ -4,7 +4,7 @@
     <h1>Users <span class="live" data-live>Live</span></h1>
     <p class="muted"><span data-total>–</span> users found</p>
   </div>
-  <a href="/admin/users/new" class="btn btn-primary">+ Add user</a>
+  <a href="/admin/users/new" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add user</a>
 </div>
 
 <div class="toolbar">
@@ -17,7 +17,7 @@
 
 <div class="card table-card">
   <table class="table" data-table="admin-users" data-role="<%= role %>">
-    <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Bill</th><th>Joined</th><th>Last login</th><th class="actions-col">Actions</th></tr></thead>
+    <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Bill</th><th>Popularity / 1,000</th><th>Joined</th><th>Last login</th><th class="actions-col">Actions</th></tr></thead>
   </table>
 </div>
 <%- include('../../partials/admin-end') %>

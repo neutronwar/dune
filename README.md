@@ -1,11 +1,11 @@
-# DuneEvent
+# Neural Event
 
-A link-based order system with an **admin dashboard** and a single-page **user page**.
+A link-based order system with an **admin dashboard** and a **user page**.
 Built with Node.js, Express 5, MongoDB (Mongoose), and EJS.
 
 ## Features
 
-**User** (`/dashboard`, single page)
+**User** (menus: **Invite Link** at `/dashboard`, **Popularity** at `/popularity`)
 - Accounts are created by the admin only (public sign-up is closed); users sign in at `/login`
 - **+ Order** button: paste a link, then submit (only valid http/https links are accepted)
 - **Unpaid limit for USD users**: a new order is refused when the outstanding bill (Unpaid + payment proofs awaiting verification) plus the new order's price would exceed `ORDER_UNPAID_LIMIT_USD` (default 10 USDT). The order dialog shows how much of the limit is used; after paying, the user can order again. Orders added by the admin are not limited.
@@ -18,12 +18,16 @@ Built with Node.js, Express 5, MongoDB (Mongoose), and EJS.
 
 **Admin** (`/admin`)
 - Dashboard: total users, total orders (and orders today), count per status, latest orders and users
-- Manage orders: filter by status, search by link/code/name/username, change status, mark payment Paid/Unpaid, **change owner** (move an order from user A to user B: unpaid orders move to B's bill at B's price & currency, paid orders keep their paid amount; refused while the order's payment is still awaiting verification or in an active QRIS), delete
-- Payments (`/admin/payments`): **Verification** tab for manual payment proofs (view photo, Approve/Reject) and QRIS transactions (unpaid, paid, expired, cancelled QR; the **Check status** button asks Duitku directly), summary of unpaid / total paid / paid today, bills per user (the **Mark paid** button settles all of a user's bills at once), payment history (can be undone). The paid amount is stored at settlement, so history does not change when `ORDER_PRICE` changes.
+- Invite Link (`/admin/orders`): manage orders, filter by status, search by link/code/name/username, change status, mark payment Paid/Unpaid, **change owner** (move an order from user A to user B: unpaid orders move to B's bill at B's price & currency, paid orders keep their paid amount; refused while the order's payment is still awaiting verification or in an active QRIS), delete
+- Popularity (`/admin/popularity`): total **Candy Cane**, **Winter Gift Box** and connected accounts, read from the server in Settings (`GET <API URL>/api/candy/totals`) and refreshed every 30 seconds, plus a **Send candy** form (`POST <API URL>/api/candy`: recipient nickname, amount, Candy Cane / Winter Gift Box, guild options) with a send history. Sending runs in the background, one at a time, and is never retried automatically; **Uncertain** / **Unknown** results must be checked in the game before sending again. A **Popularity deadline** (separate from the Invite Link order deadline) rejects new user orders and manual sends after the chosen time; orders placed before it can still be sent
+- **Candy orders** (`/popularity` for users): nickname, candy type and amount, billed at the user's own price per 1,000 (rounded up to the smallest unit). Only candy types with a price and a stock of at least 1,000 (the totals from the server, connected accounts only) can be ordered; if the stock cannot be read, orders are accepted and wait for the server. The bill is shared with Invite Link: same Pay button, QRIS / payment proof, and USD unpaid limit. New orders are sent right away, one by one, before they are paid. Turn off *Send new orders right away* on `/admin/popularity` to approve each order first (**Send** / **Reject**). An order the server refuses (for example not enough stock) shows **Not sent** and waits for the admin. If the server is down or busy the order waits and is tried again, because nothing was sent; any other incomplete result stops at **Needs review**, where the admin enters how much arrived and then sends the rest or finishes the order (an unpaid bill is lowered to what arrived)
+- Payments (`/admin/payments`): **Verification** tab for manual payment proofs (view photo, Approve/Reject) and QRIS transactions (unpaid, paid, expired, cancelled QR; the **Check status** button asks Duitku directly), summary of unpaid / total paid / paid today, bills per user (the **Mark paid** button settles all of a user's bills at once), **Payment history** (every Duitku, Binance and manual transfer payment, with method, reference, fee, proof, filters and the total received) and **Paid orders** (per order, can be undone; also includes orders marked paid by the admin). Users see their own payments, including rejected and expired ones, at `/payments`.
+- **Automatic USDT (Binance)**: with `BINANCE_API_KEY` / `BINANCE_API_SECRET` of a normal account (read-only key) plus `PAYMENT_BINANCE_PAY_ID` and/or `PAYMENT_USDT_ADDRESS`, a USD user gets a unique amount (bill + up to 0.0099 USDT). Incoming Binance Pay transfers and deposits are checked every 30 seconds, and the one with exactly that amount settles the payment. A request is valid for `BINANCE_EXPIRY_MINUTES` (default 60), and money arriving up to 24 hours later is still recognised. If the amount differs, the user uploads a proof for the admin. Problems with the key are shown on `/admin/payments`. The paid amount is stored at settlement, so history does not change when `ORDER_PRICE` changes.
 - Manage users: search/filter, add, edit (including role & password reset), activate/deactivate, delete (the user's orders are deleted too)
 - **Price per user**: in the user form choose the **billing currency** (Rupiah/IDR or Dollar/USD) and a custom **price per order** (empty = default price `ORDER_PRICE` / `ORDER_PRICE_USD`). The price applies to orders created after the change; existing orders (unpaid or paid) keep the price & currency stored when they were created. If the currency is changed while old orders are still unpaid, those old orders are paid first, in their own currency, and the new-currency orders after them (one payment covers one currency). USD users pay with **USDT via Binance** (1 USDT = 1 USD) to `PAYMENT_BINANCE_PAY_ID` (name `PAYMENT_BINANCE_NAME`) and/or the deposit address `PAYMENT_USDT_ADDRESS` on the `PAYMENT_USDT_NETWORK` network, then upload a payment proof that the admin verifies like a manual payment (Duitku QRIS is Rupiah only). Totals in the Payments menu are split per currency, e.g. `Rp100.000 + $12.00`.
+- **Popularity price per user**: in the user form, a price per 1,000 Candy Cane and per 1,000 Winter Gift Box in the user's billing currency (empty = not set: the user cannot order that candy). Shown in the Users table. Each candy order keeps the price it was placed with.
 - Files (`/admin/files`): upload many files at once (click or drag & drop, with progress), search, sort, download, delete. Download counts are tracked.
-- Servers (`/admin/server`): list of external API servers with an **+ Add server** button (name, API URL, API key), edit, and delete. Each server's status (online/offline, latency, `/api/status` summary and `/api/remaining?list=0` count) is checked automatically every 30 seconds. Each server's detail page reads `/api/status`, `/api/remaining` (tag filter, counts-only option), `/api/jobs`, and `/api/jobs/:id` details.
+- Settings (`/admin/settings`): the single API server that processes all orders (name, App ID, API URL, API key, send orders automatically). The same page shows the connection, the order being processed, the queue and remaining, the server status (`/api/status`: application, features, proxy, auto-create; warns when the server's App ID differs from Settings), remaining accounts (`/api/remaining`: counts and available accounts per tag), and link jobs (`/api/jobs`, `/api/jobs/:id`). If older data contains more servers, the first one created is used; the others receive no orders and can be deleted here.
 
 **Tables & realtime**
 - All tables use DataTables (search, sort, pagination). The admin Users & Orders tables are processed on the server (`/admin/api/*`), so they stay light with large data.
@@ -50,29 +54,29 @@ Built with Node.js, Express 5, MongoDB (Mongoose), and EJS.
 **Server API**
 - Requests to the server API are sent from the app server with the `X-API-Key` header; the API key is stored in MongoDB and never sent to the browser (only the last 4 characters are shown).
 - Enter the base address without `/api` (e.g. `http://1.2.3.4:8000`); a trailing `/api` is removed automatically. Redirects are not followed so the API key is never sent to another host.
-- Responses are shown as-is: objects become label–value lists, arrays of objects become tables (a **Detail** button appears when there is an `id` column), and the raw JSON is available via **View JSON**.
+- Known responses (DuneEvent Launcher) are shown in dedicated layouts. Any other response shape is shown as-is: objects become label–value lists, arrays of objects become tables, and the raw JSON is available via **View JSON**.
 - Per-request timeout `SERVER_API_TIMEOUT_MS` (default 10000).
 
-**Automatic order dispatch to servers**
-- Every new order is queued and then sent with `POST <API URL>/api/link` and body `{"url": "<order link>", "count": <target - progress>}` (`count` = how many the order still needs, at least 1) to a server that: has **Accept orders automatically** enabled (option in the server form), is not holding an active order, and has a readable remaining count. Servers with remaining 0 still receive orders; the highest remaining goes first.
-- Remaining is read from `/api/remaining?list=0`: a plain number, a `remaining`/`total`/`count`/`left`/`available` field, or the sum of all numbers per tag (e.g. `{"Farm":40,"Main":12}` = 52). If it cannot be read, the server shows **Remaining unreadable** and receives no orders.
+**Automatic order dispatch to the server**
+- Every new order is queued and then sent with `POST <API URL>/api/link` and body `{"url": "<order link>", "count": <target - progress>}` (`count` = how many the order still needs, at least 1) to the server in Settings when it: has **Send orders to this server automatically** enabled, is not processing another order, and has a readable remaining count. Remaining 0 still receives orders.
+- Remaining is read from `/api/remaining?list=0`: a plain number, a `remaining`/`total`/`count`/`left`/`available` field, or the sum of all numbers per tag (e.g. `{"Farm":40,"Main":12}` = 52). If it cannot be read, the Settings page says so and the server receives no orders.
 - One order, one job: the order is held by the server until its job has fully finished, with no automatic second job. A job is considered still running while it was just sent (< `DISPATCH_GRACE_SECONDS`, default 90 seconds), the server reports `inProgress` > 0 in `/api/remaining?list=0`, `/api/jobs/:id` reports a running status (running/queued/pending/...), or, if the job status cannot be read, the server has not been idle continuously for `DISPATCH_IDLE_DONE_SECONDS` (default 300 seconds; new game results via the webhook reset the timer). The queue is checked every 30 seconds.
-- Job finished but the order has not reached its target: the order is marked **⏹ Job finished** (shown in the Orders table and the Servers menu) and the server is released. Click **Resend** to send a new job. A resend (or a user's shortfall report) while the job is still running is saved and only sent after that job finishes.
+- Job finished but the order has not reached its target: the order is marked **⏹ Job finished** (shown in the Orders table and the Settings menu) and the server is released. Click **Resend** to send a new job. A resend (or a user's shortfall report) while the job is still running is saved and only sent after that job finishes.
 - If a server does not report `inProgress`, it is considered busy until its order is Completed/Cancelled/deleted.
-- Send failure (server down / error): the order goes back to the queue and that server is skipped for 60 seconds. The cause is shown in the **Queued for server** chip in the admin Orders table.
+- Send failure (server down / error): the order goes back to the queue and is retried after 60 seconds. The cause is shown in the **Queued for server** chip in the admin Orders table.
 - The admin Orders table shows each order's target (🖥 server name · job) and a **Send to server** button (old / unsent orders) or **Resend**. Orders reported short by users are resent too.
-- The Servers menu shows the number of queued orders, the order each server is holding (code, progress, job), and remaining.
+- The Settings menu shows the number of queued orders, the order the server is holding (code, progress, job), and remaining.
 - Orders created before this feature are not sent automatically; use **Send to server** if needed.
 
 **Game result webhook**
-- Each server has a unique webhook link `APP_URL/webhook/<token>` (shown on the server detail page with a **Copy** button; also **Copy webhook** in the list). Set `APP_URL` so the link uses the public address; otherwise the address the admin is currently browsing is used.
+- The webhook link to set on the server is `<public address of the app>/webhook`; the server is recognized by the `appId` in the JSON body, which must match the App ID in Settings. The address must be reachable from the server.
 - The server sends `POST` JSON, e.g. `{"event":"game_result","urlCode":"42310_46jsxy","iggId":2185774002,"code":0,"message":"OK","gems":1010,"time":"..."}`.
 - A `game_result` event with `code` 0 adds **+1** progress to the oldest active order (Pending/Processing) whose code matches `urlCode`, just like a Go to link click: the order becomes Processing, then Completed when it reaches its target. If that order is full, it continues to the next order with the same code.
 - Resends of the same event (same server, event, `iggId`, `urlCode`, `time`) are counted only once. A `code` other than 0 is logged as **Game failed** and not counted.
-- All events are logged on the server detail page (results: +1 counted, no order, order already done, game failed, ignored) and deleted automatically after 30 days.
-- The origin of each request is logged: sender IP, User-Agent, country (`CF-IPCountry`), `X-Forwarded-For` / `CF-Connecting-IP` headers, and the direct connection address. The IP is matched against the host in the server's API URL (resolved via DNS): **✓ server** if it matches, **⚠ other IP** if it differs. A per-IP source summary (24 hours) is shown above the log; hover over a source for header details.
+- All events are logged in the Webhooks menu (results: +1 counted, no order, order already done, game failed, ignored) and deleted automatically after 30 days.
+- The origin of each request is logged: sender IP, User-Agent, country (`CF-IPCountry`), `X-Forwarded-For` / `CF-Connecting-IP` headers, and the direct connection address. The IP is matched against the host in the server's API URL (resolved via DNS): **✓ server** if it matches, **⚠ other IP** if it differs. Hover over a source for header details.
 - Sender IP: without a proxy, the direct connection address is used. With `NODE_ENV=production` (`trust proxy` enabled) the IP is taken from `X-Forwarded-For`, or `CF-Connecting-IP` when behind Cloudflare. Do not run production without a reverse proxy, because those headers can be spoofed by the sender.
-- The **🪝 Webhooks** menu (`/admin/webhooks`): history of all events from all servers, updated in realtime. Filter per server and per result (tabs show the count for the last 24 hours), search by code (or paste an order link), IGG ID, IP, or message text, sort per column. The **Detail** button shows the raw payload, request origin (IP, User-Agent, proxy headers), and the related order; click a code to open its order.
+- The **🪝 Webhooks** menu (`/admin/webhooks`): history of all events, updated in realtime. Filter per result (tabs show the count for the last 24 hours), search by code (or paste an order link), IGG ID, IP, or message text, sort per column. The **Detail** button shows the raw payload, request origin (IP, User-Agent, proxy headers), and the related order; click a code to open its order.
 - The link is secured by the token in the URL: keep it secret. **Create new link** invalidates the old link immediately.
 
 **Username**
@@ -120,15 +124,19 @@ Change these passwords right after signing in.
 src/
   app.js               # Express setup, session, routing, error handler
   realtime.js          # Server-Sent Events: publish & stream /events
-  serverApi.js         # server API client for the Servers menu (status, remaining, jobs, link)
+  serverApi.js         # server API client for the Settings menu (status, remaining, jobs, link, candy totals)
+  candy.js             # candy sending for the Popularity menu (POST /api/candy)
   dispatcher.js        # queue & automatic order dispatch to servers (POST /api/link)
   duitku.js            # Duitku API client (create transaction, check status, validate callback)
   qris.js              # QRIS flow: create/cancel QR, callback, periodic status checker
+  binance.js           # Binance API client (read-only key: Pay history, deposit history)
+  usdt.js              # automatic USDT: unique amount, matching incoming transfers, expiry
+  settle.js            # shared by qris.js and usdt.js: settle / release orders
   seed.js              # initial admin + sample data
   config/db.js         # MongoDB connection
-  models/              # User, Order, Payment, File, Server, WebhookEvent
+  models/              # User, Order, Payment, File, Server, CandySend, WebhookEvent
   middleware/auth.js   # loadUser, requireAuth, requireAdmin, guestOnly
-  routes/              # auth.js, admin.js, files.js, payments.js, server.js, webhook.js, webhooks.js, user.js
+  routes/              # auth.js, admin.js, files.js, payments.js, popularity.js, settings.js, webhook.js, webhooks.js, user.js
   utils/helpers.js     # status labels, search helpers, etc.
   utils/money.js       # currencies & price per user (IDR/USD)
   views/               # EJS templates (admin/, user/, auth/, partials/)

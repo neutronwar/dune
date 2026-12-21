@@ -14,16 +14,12 @@ const Payment = require('./models/Payment');
 const duitku = require('./duitku');
 const { duitku: cfg } = require('./config/payment');
 const { publish } = require('./realtime');
+const { applyPaid, releaseOrders, releaseOrphans, notifyUser, notifyAdmin, httpError } = require('./settle');
 
 const CHECK_EVERY_MS = 15 * 1000; // jarak minimal cek status ke Duitku per pembayaran
 const EXPIRE_GRACE_MS = 5 * 60 * 1000; // tunggu sebentar setelah QR habis sebelum order dilepas
 const FORCE_EXPIRE_MS = 60 * 60 * 1000; // jika Duitku tak bisa dihubungi selama ini setelah habis, lepas saja
 const log = (...a) => console.log('[duitku]', ...a);
-
-const httpError = (status, message) => Object.assign(new Error(message), { status, expose: true });
-
-const notifyUser = (userId) => publish('order', { type: 'bulk', order: { id: null, user: String(userId) } });
-const notifyAdmin = (payment) => publish('payment', { type: 'updated', id: String(payment._id) });
 
 // Data QR untuk dialog Pay user
 async function qrisPayload(p) {
@@ -45,10 +41,6 @@ async function qrisPayload(p) {
   };
 }
 
-// Kembalikan order milik pembayaran ini ke Belum bayar
-const releaseOrders = (payment) =>
-  Order.updateMany({ payment: payment._id, paymentStatus: 'pending' }, { $set: { paymentStatus: 'unpaid', payment: null } });
-
 // Dibayar (callback / cek status 00)
 async function settlePaid(paymentId, { reference } = {}) {
   const now = new Date();
@@ -69,25 +61,8 @@ async function settlePaid(paymentId, { reference } = {}) {
     late = true;
   }
 
-  let modifiedCount;
-  if (!late) {
-    ({ modifiedCount } = await Order.updateMany(
-      { payment: payment._id, paymentStatus: 'pending' },
-      Order.paidPipeline({ now, price: payment.price, currency: payment.currency }),
-      Order.PIPELINE
-    ));
-  } else {
-    // Lunasi order yang masih Belum bayar. Order yang sudah masuk QR lain / sudah lunas dibiarkan (peringatan bayar ganda dicatat di log).
-    ({ modifiedCount } = await Order.updateMany(
-      { _id: { $in: payment.orders }, paymentStatus: 'unpaid' },
-      Order.paidPipeline({ now, price: payment.price, currency: payment.currency, set: { payment: payment._id } }),
-      Order.PIPELINE
-    ));
-    log(`WARNING: payment ${payment._id} arrived after expiry: ${modifiedCount}/${payment.count} orders settled, check for possible double payment`);
-  }
-
-  notifyUser(payment.user?._id || payment.user);
-  notifyAdmin(payment);
+  const settled = await applyPaid(payment, { now, late });
+  if (late) log(`WARNING: payment ${payment._id} arrived after expiry: ${settled}/${payment.count} orders settled, check for possible double payment`);
   return payment;
 }
 
@@ -263,16 +238,7 @@ async function sweep() {
   }).select('_id').limit(20);
   for (const p of due) await syncPayment(p._id).catch((e) => log('periodic sync failed:', e.message));
 
-  // Order yang terkunci ke pembayaran yang tidak pernah tersimpan (mis. server mati di tengah proses)
-  const stuck = await Order.distinct('payment', { paymentStatus: 'pending', payment: { $ne: null }, updatedAt: { $lt: new Date(now - 10 * 60 * 1000) } });
-  if (stuck.length) {
-    const known = new Set((await Payment.find({ _id: { $in: stuck } }).select('_id')).map((p) => String(p._id)));
-    const orphan = stuck.filter((id) => !known.has(String(id)));
-    if (orphan.length) {
-      const { modifiedCount } = await Order.updateMany({ payment: { $in: orphan }, paymentStatus: 'pending' }, { $set: { paymentStatus: 'unpaid', payment: null } });
-      if (modifiedCount) log(`${modifiedCount} orders without payment data returned to Unpaid`);
-    }
-  }
+  await releaseOrphans(log);
 }
 
 function start() {

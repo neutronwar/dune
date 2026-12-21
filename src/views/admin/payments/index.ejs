@@ -4,8 +4,13 @@
     <h1>Payments <span class="live" data-live>Live</span></h1>
     <p class="muted">Default price per order <strong><%= formatMoney(s.defaultPrice.IDR, 'IDR') %></strong> (IDR) · <strong><%= formatMoney(s.defaultPrice.USD, 'USD') %></strong> (USD) · price &amp; currency can be set per user in the <a href="/admin/users">Users</a> menu · each order stores the user's price when it is created · bill = sum of unpaid order prices</p>
     <p class="muted small">Payment method: <strong><%= s.gatewayLabel %></strong><% if (s.gateway === 'duitku') { %> · orders become Paid automatically once the QR is paid<% } %><% if (s.feePercent) { %> · <%= s.feeLabel %>: <strong><%= s.feePercent %>%</strong> added to every payment (paid by the user)<% } %></p>
+    <p class="muted small">Binance (USD): <% if (s.binance.enabled) { %><strong>automatic</strong> · orders become Paid once the exact USDT amount arrives<% } else { %><strong>manual</strong> (payment proof) · set <code>BINANCE_API_KEY</code>, <code>BINANCE_API_SECRET</code> and a Pay ID or USDT address in <code>.env</code> for automatic payment<% } %></p>
   </div>
 </div>
+
+<% if (s.binance.enabled && (s.binance.error || s.binance.warning)) { %>
+<div class="alert alert-error" role="alert"><strong>Binance:</strong> <%= s.binance.error || s.binance.warning %><% if (s.binance.error) { %> Payments are not detected until this is solved; users can still upload a payment proof.<% } %></div>
+<% } %>
 
 <section class="stats">
   <a class="stat stat-link stat-wait" href="#verify" data-pay-tab-link="verify">
@@ -34,6 +39,7 @@
   <a href="#verify" data-pay-tab="verify" class="active">Verification <span class="tab-count" data-pay-stat="pendingProofs" data-hide-zero><%= s.pendingProofs %></span></a>
   <a href="#bills" data-pay-tab="bills">Bills per user</a>
   <a href="#history" data-pay-tab="history">Payment history</a>
+  <a href="#orders" data-pay-tab="orders">Paid orders</a>
 </nav>
 
 <section class="card table-card" data-pay-panel="verify">
@@ -41,11 +47,11 @@
     <h2>Payment proofs &amp; QRIS</h2>
     <select data-verify-status aria-label="Filter payment status" class="select-sm">
       <option value="pending" selected>Awaiting verification (manual)</option>
-      <option value="awaiting">Unpaid QRIS</option>
+      <option value="awaiting">Awaiting automatic payment</option>
       <option value="approved">Approved / Paid</option>
       <option value="rejected">Rejected</option>
-      <option value="expired">Expired QRIS</option>
-      <option value="cancelled">Cancelled QRIS</option>
+      <option value="expired">Expired</option>
+      <option value="cancelled">Cancelled</option>
       <option value="">All</option>
     </select>
   </div>
@@ -58,14 +64,14 @@
   <div class="dialog-body">
     <div class="dialog-head">
       <h2>Payment proof</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <div class="proof-info" data-proof-info></div>
     <a data-proof-full target="_blank" rel="noopener"><img class="proof-full" data-proof-img alt="Payment proof"></a>
     <div class="form-actions" data-proof-actions>
       <button type="button" class="btn btn-ghost" data-close>Close</button>
       <button type="button" class="btn btn-danger" data-proof-reject>Reject</button>
-      <button type="button" class="btn btn-primary" data-proof-approve>✓ Approve</button>
+      <button type="button" class="btn btn-primary" data-proof-approve><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Approve</button>
     </div>
   </div>
 </dialog>
@@ -81,7 +87,40 @@
 </section>
 
 <section class="card table-card" data-pay-panel="history" hidden>
-  <div class="card-head"><h2>Payment history</h2></div>
+  <div class="card-head">
+    <div>
+      <h2>Payment history</h2>
+      <p class="muted small tx-received">Received: <strong class="money" data-tx-received>–</strong> (incl. gateway fee)</p>
+    </div>
+    <div class="card-head-actions">
+      <select data-tx-channel aria-label="Filter payment method" class="select-sm">
+        <option value="" selected>All methods</option>
+        <option value="duitku">Duitku</option>
+        <option value="binance">Binance</option>
+        <option value="transfer">Manual transfer</option>
+      </select>
+      <select data-tx-status aria-label="Filter payment status" class="select-sm">
+        <option value="">All statuses</option>
+        <option value="approved" selected>Paid</option>
+        <option value="pending">Pending</option>
+        <option value="rejected">Rejected</option>
+        <option value="expired">Expired</option>
+        <option value="cancelled">Cancelled</option>
+      </select>
+    </div>
+  </div>
+  <table class="table" data-table="admin-pay-tx">
+    <thead><tr><th>Date</th><th>User</th><th>Method</th><th>Orders</th><th>Amount</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
+  </table>
+</section>
+
+<section class="card table-card" data-pay-panel="orders" hidden>
+  <div class="card-head">
+    <div>
+      <h2>Paid orders</h2>
+      <p class="muted small tx-received">Includes orders marked as Paid by the admin without a Duitku or Binance payment.</p>
+    </div>
+  </div>
   <table class="table" data-table="admin-pay-history">
     <thead><tr><th>Paid at</th><th>User</th><th>Code</th><th>Order status</th><th>Amount</th><th class="actions-col">Actions</th></tr></thead>
   </table>

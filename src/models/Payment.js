@@ -2,19 +2,20 @@ const mongoose = require('mongoose');
 const { CURRENCY_CODES, roundMoney, feeOf } = require('../utils/money');
 const payConfig = require('../config/payment');
 
-// Pembayaran user untuk melunasi tagihannya (order belum dibayar). Dua jenis:
+// Pembayaran user untuk melunasi tagihannya (order belum dibayar). Jenisnya:
 // - manual: user upload bukti transfer; admin menyetujui/menolak.
 // - duitku: user membayar QRIS lewat Duitku; status diperbarui otomatis dari callback / cek status Duitku.
+// - binance: user mengirim USDT dengan nominal unik; lunas otomatis saat uangnya terlihat di akun Binance (src/usdt.js).
 // pending  -> manual: menunggu verifikasi admin; duitku: menunggu user membayar QR
 // approved -> order jadi Lunas
 // rejected -> (manual) ditolak admin, order kembali Belum bayar
 // expired  -> (duitku) QR kedaluwarsa / gagal, order kembali Belum bayar
 // cancelled-> (duitku) dibatalkan user, order kembali Belum bayar
 const PAYMENT_REVIEW = ['pending', 'approved', 'rejected', 'expired', 'cancelled'];
-const GATEWAYS = ['manual', 'duitku'];
+const GATEWAYS = ['manual', 'duitku', 'binance'];
 
 function needsProof() {
-  return this.gateway !== 'duitku';
+  return this.gateway === 'manual';
 }
 
 const paymentSchema = new mongoose.Schema(
@@ -51,6 +52,16 @@ const paymentSchema = new mongoose.Schema(
       checkedAt: { type: Date, default: null }, // terakhir cek status ke Duitku
       paidAt: { type: Date },
     },
+    // USDT otomatis (akun Binance)
+    binance: {
+      payAmount: { type: String, maxlength: 30 }, // nominal unik yang harus dikirim, mis. "2.2837"
+      slot: { type: String, maxlength: 30 }, // = payAmount selama nominal ini masih dipegang pembayaran ini
+      since: { type: Date }, // transaksi sebelum waktu ini bukan untuk pembayaran ini
+      expiresAt: { type: Date },
+      transactionId: { type: String, maxlength: 200 },
+      source: { type: String, maxlength: 50 }, // Binance Pay / Deposit <jaringan>
+      paidAt: { type: Date },
+    },
     status: { type: String, enum: PAYMENT_REVIEW, default: 'pending', index: true },
     note: { type: String, maxlength: 300, default: '' }, // alasan penolakan / catatan
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
@@ -60,6 +71,8 @@ const paymentSchema = new mongoose.Schema(
 );
 
 paymentSchema.index({ createdAt: -1 });
+paymentSchema.index({ 'binance.slot': 1 }, { unique: true, partialFilterExpression: { 'binance.slot': { $type: 'string' } } });
+paymentSchema.index({ 'binance.transactionId': 1 }, { unique: true, partialFilterExpression: { 'binance.transactionId': { $type: 'string' } } });
 
 const Payment = mongoose.model('Payment', paymentSchema);
 Payment.STATUSES = PAYMENT_REVIEW;
@@ -91,5 +104,16 @@ Payment.breakdown = (p) => ({
   feeLabel: payConfig.feeLabel,
 });
 // Bukti manual (data lama tanpa field gateway dianggap manual)
-Payment.MANUAL = { gateway: { $ne: 'duitku' } };
+Payment.AUTO = { gateway: { $in: ['duitku', 'binance'] } };
+Payment.MANUAL = { gateway: { $nin: ['duitku', 'binance'] } };
+Payment.referenceOf = (p) => p.duitku?.reference || p.binance?.transactionId || '';
+// Jalur pembayaran untuk riwayat: duitku (QRIS), binance (USDT, semua tagihan USD), transfer (GoPay/bank, Rupiah)
+Payment.CHANNELS = {
+  duitku: { gateway: 'duitku' },
+  binance: { gateway: { $ne: 'duitku' }, currency: 'USD' },
+  transfer: { gateway: { $ne: 'duitku' }, currency: { $ne: 'USD' } },
+};
+Payment.channelOf = (p) => (p.gateway === 'duitku' ? 'duitku' : p.currency === 'USD' ? 'binance' : 'transfer');
+// Waktu uang diterima/disetujui; null jika belum atau tidak jadi dibayar
+Payment.paidAtOf = (p) => (p.status === 'approved' ? p.duitku?.paidAt || p.binance?.paidAt || p.reviewedAt || null : null);
 module.exports = Payment;

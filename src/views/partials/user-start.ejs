@@ -1,7 +1,12 @@
 <%- include('head', { styles: ['/vendor/datatables/dataTables.dataTables.min.css'] }) %>
 <header class="topbar">
   <div class="container topbar-inner">
-    <a href="/dashboard" class="brand">Dune<span>Event</span></a>
+    <a href="/dashboard" class="brand"><svg class="icon brand-mark" aria-hidden="true"><use href="#i-logo"/></svg><span class="brand-name">Neural <b>Event</b></span></a>
+    <nav class="topbar-nav" aria-label="Main menu">
+      <a href="/dashboard" <%- ['/popularity', '/payments'].includes(currentPath) ? '' : 'class="active" aria-current="page"' %>><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Invite Link</a>
+      <a href="/popularity" <%- currentPath === '/popularity' ? 'class="active" aria-current="page"' : '' %>><svg class="icon" aria-hidden="true"><use href="#i-popularity"/></svg>Popularity</a>
+      <a href="/payments" <%- currentPath === '/payments' ? 'class="active" aria-current="page"' : '' %>><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg>Payments</a>
+    </nav>
     <div class="topbar-user">
       <% if (currentUser.role === 'admin') { %><a href="/admin" class="btn btn-sm btn-ghost">Admin Panel</a><% } %>
       <span class="avatar" title="@<%= currentUser.username %>"><%= initials(currentUser.name) %></span>

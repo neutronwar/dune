@@ -24,14 +24,29 @@ const duitku = {
 };
 duitku.enabled = Boolean(duitku.merchantCode && duitku.apiKey);
 
+// USDT otomatis lewat API key akun Binance biasa (src/usdt.js). Terpisah dari config.binance karena itu dikirim ke browser.
+const binanceAuto = {
+  apiKey: env('BINANCE_API_KEY'),
+  apiSecret: env('BINANCE_API_SECRET'),
+  usePay: Boolean(env('PAYMENT_BINANCE_PAY_ID')),
+  useDeposit: Boolean(env('PAYMENT_USDT_ADDRESS')),
+  expiryMinutes: Math.min(1440, Math.max(5, parseInt(env('BINANCE_EXPIRY_MINUTES'), 10) || 60)),
+  // Alamat resmi API Binance, dicoba berurutan (api.binance.com diblokir sebagian penyedia internet)
+  hosts: (env('BINANCE_API_BASE') || 'https://api.binance.com,https://api-gcp.binance.com,https://api1.binance.com,https://api2.binance.com')
+    .split(',').map((h) => h.trim().replace(/\/+$/, '')).filter(Boolean),
+};
+binanceAuto.enabled = Boolean(binanceAuto.apiKey && binanceAuto.apiSecret && (binanceAuto.usePay || binanceAuto.useDeposit));
+
 const config = {
   gateway: duitku.enabled ? 'duitku' : 'manual',
   duitku,
+  binanceAuto,
   // Pembayaran manual (dipakai jika Duitku tidak aktif)
   method: env('PAYMENT_METHOD', 'GoPay') || 'GoPay',
   account: env('PAYMENT_ACCOUNT'),
   name: env('PAYMENT_NAME'),
-  // User bermata uang USD membayar dengan USDT lewat Binance lalu upload bukti bayar (QRIS Duitku hanya Rupiah).
+  // User bermata uang USD membayar dengan USDT lewat Binance (QRIS Duitku hanya Rupiah): otomatis jika binanceAuto aktif,
+  // selain itu user upload bukti bayar.
   // Isi Binance Pay ID dan/atau alamat deposit USDT (minimal salah satu). 1 USDT dihitung = 1 USD.
   binance: {
     payId: env('PAYMENT_BINANCE_PAY_ID'),
@@ -59,7 +74,7 @@ const config = {
 config.forCurrency = (currency) =>
   currency === 'USD'
     ? {
-      gateway: 'manual',
+      gateway: binanceAuto.enabled ? 'binance' : 'manual',
       method: 'USDT (Binance)',
       account: config.binance.payId || config.binance.address,
       name: config.binance.name,

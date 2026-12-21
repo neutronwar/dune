@@ -1,9 +1,10 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <h1>Webhook History <span class="live" data-live>Live</span></h1>
+    <h1>Webhook history <span class="live" data-live>Live</span></h1>
     <p class="muted"><span data-total>–</span> events found · logs kept for <%= keepDays %> days</p>
   </div>
+  <% if (servers.length > 1) { %>
   <label class="wh-server-filter">
     <span class="muted small">Server</span>
     <select data-wh-server aria-label="Filter server">
@@ -13,6 +14,7 @@
       <% }) %>
     </select>
   </label>
+  <% } %>
 </div>
 
 <nav class="tabs">
@@ -33,7 +35,7 @@
   <div class="dialog-body">
     <div class="dialog-head">
       <h2>Event details</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <div data-wh-detail></div>
   </div>

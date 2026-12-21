@@ -23,10 +23,36 @@ function extractCode(link) {
   }
 }
 
+// Order candy (menu Popularity) memakai koleksi yang sama supaya tagihan & pembayaran berlaku juga untuknya.
+// Isinya ada di field candy (null = order Invite Link); price = total order; code = keterangan untuk daftar tagihan.
+// Pengirimannya diatur src/candy.js, bukan dispatcher. candy.state:
+//   waiting = menunggu disetujui admin
+//   queued  = disetujui, menunggu giliran kirim (satu per satu)
+//   sending = sedang dikirim server
+//   review  = berhenti di tengah / hasilnya tidak pasti: admin harus mengecek lalu menyelesaikan atau mengirim sisanya
+//   done    = selesai
+const CANDY_STATES = ['waiting', 'queued', 'sending', 'review', 'done'];
+const candySchema = new mongoose.Schema(
+  {
+    itemId: { type: Number, required: true, enum: [840, 841] },
+    recipient: { type: String, required: true, maxlength: 50 },
+    amount: { type: Number, required: true, min: 1 },
+    unitPrice: { type: Number, required: true, min: 0 }, // harga per 1.000 candy saat order dibuat
+    state: { type: String, enum: CANDY_STATES, default: 'waiting' },
+    sent: { type: Number, default: 0, min: 0 }, // jumlah yang diketahui sudah terkirim
+    error: { type: String, default: '' }, // khusus admin
+    note: { type: String, default: '', maxlength: 300 }, // alasan penolakan, tampil ke user
+    queuedAt: { type: Date, default: null },
+    approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // null = otomatis
+  },
+  { _id: false }
+);
+
 const orderSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    link: { type: String, required: true, trim: true, maxlength: 2048 },
+    link: { type: String, required() { return !this.candy; }, trim: true, maxlength: 2048 },
+    candy: { type: candySchema, default: null },
     code: { type: String, trim: true, maxlength: 200, default: null, index: true },
     status: { type: String, enum: ORDER_STATUSES, default: 'pending', index: true },
     // Waktu order ditutup (jadi Completed/Cancelled); dikosongkan lagi jika order dibuka kembali
@@ -47,7 +73,7 @@ const orderSchema = new mongoose.Schema(
       default: null,
     },
     reportCount: { type: Number, default: 0, min: 0 },
-    // Pengiriman otomatis ke server API (menu Server), lihat src/dispatcher.js
+    // Pengiriman otomatis ke server API (menu Settings), lihat src/dispatcher.js
     //   queued  = menunggu server yang sedang kosong
     //   sending = sedang dikirim (POST /api/link)
     //   sent    = sudah diterima server; order dipegang server itu sampai job-nya benar-benar selesai.
@@ -82,6 +108,7 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ 'dispatch.status': 1, createdAt: 1 });
 orderSchema.index({ 'dispatch.server': 1, status: 1 });
+orderSchema.index({ 'candy.state': 1, 'candy.queuedAt': 1 });
 
 // Code selalu mengikuti link
 orderSchema.pre('validate', function setCode() {
@@ -95,6 +122,10 @@ orderSchema.pre('validate', function setClosedAt() {
   else if (!this.closedAt || !this.isNew) this.closedAt = new Date();
 });
 
+// Filter jenis order
+const LINK = { candy: null }; // order Invite Link
+const CANDY = { 'candy.itemId': { $in: [840, 841] } }; // order candy (Popularity)
+
 /**
  * Catat satu klik "Go to link" secara atomik.
  * - Hanya order berstatus Menunggu/Diproses yang belum mencapai target yang dihitung.
@@ -106,7 +137,7 @@ orderSchema.statics.registerClick = async function registerClick(id) {
   const target = { $ifNull: ['$target', DEFAULT_TARGET] };
 
   const updated = await this.findOneAndUpdate(
-    { _id: id, status: { $in: ['pending', 'processing'] }, $expr: { $lt: [clicks, target] } },
+    { _id: id, ...LINK, status: { $in: ['pending', 'processing'] }, $expr: { $lt: [clicks, target] } },
     [
       { $set: { clicks: { $add: [clicks, 1] }, target, updatedAt: '$$NOW' } },
       {
@@ -130,6 +161,8 @@ Order.CLOSED_STATUSES = CLOSED_STATUSES;
 Order.DEFAULT_TARGET = DEFAULT_TARGET;
 Order.PAYMENT_STATUSES = PAYMENT_STATUSES;
 Order.PRICE = ORDER_PRICE;
+Order.LINK = LINK;
+Order.CANDY = CANDY;
 // Order yang ditagihkan: belum dibayar dan tidak dibatalkan
 Order.billableFilter = (userId) => ({ user: userId, paymentStatus: 'unpaid', status: { $ne: 'cancelled' } });
 

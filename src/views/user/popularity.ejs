@@ -1,0 +1,77 @@
+<%- include('../partials/user-start') %>
+<% const closeIso = close.at ? close.at.toISOString() : ''; %>
+<section class="hero card" data-order-close="<%= closeIso %>">
+  <div>
+    <h1>Popularity</h1>
+    <% if (items.length) { %>
+    <p class="muted">Order candy for a player by nickname. You can track your orders below.</p>
+    <% } else if (currentUser.role === 'admin') { %>
+    <p class="muted">You cannot order yet: no price has been set for this admin account (@<%= currentUser.username %>). <a href="/admin/users/<%= currentUser._id %>/edit">Set the Popularity price</a>, or log in as a user who has one.</p>
+    <% } else { %>
+    <p class="muted">You cannot order yet: no price has been set for your account. Contact the admin.</p>
+    <% } %>
+    <% if (close.at) { %>
+    <p class="order-deadline" data-deadline-open <%= close.closed ? 'hidden' : '' %>><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Orders close on <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.</span></p>
+    <p class="order-deadline is-closed" data-deadline-closed <%= close.closed ? '' : 'hidden' %>><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span>Orders are closed since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. New orders can no longer be placed.</span></p>
+    <% } %>
+  </div>
+  <% if (items.length) { %>
+  <button type="button" class="btn btn-primary btn-lg" data-open="candy-dialog" data-order-btn <%= close.closed ? 'disabled' : '' %>><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Order</button>
+  <% } else { %>
+  <button type="button" class="btn btn-primary btn-lg" disabled><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Order</button>
+  <% } %>
+</section>
+
+<% if (items.length) { %>
+<dialog id="candy-dialog" class="dialog" <%= orderError ? 'data-autoopen' : '' %>>
+  <form method="post" action="/popularity/orders" class="form" data-candy-order data-currency="<%= currency %>">
+    <div class="dialog-head">
+      <h2>New candy order</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <% if (orderError) { %><div class="alert alert-error" role="alert"><%= orderError %></div><% } %>
+    <label>Recipient nickname
+      <input type="text" name="name" value="<%= form.name || '' %>" maxlength="13" required autocomplete="off" spellcheck="false" autofocus>
+      <small class="muted field-hint">Must match the in-game nickname exactly. Candy sent to the wrong player cannot be returned.</small>
+    </label>
+    <div class="form-row">
+      <label>Candy
+        <select name="itemId">
+          <% items.forEach((i) => { %><option value="<%= i.id %>" data-price="<%= i.price %>" <%= form.itemId === i.id ? 'selected' : '' %>><%= i.name %></option><% }) %>
+        </select>
+      </label>
+      <label>Amount
+        <input type="number" name="amount" min="1" max="<%= maxAmount %>" step="1" value="<%= form.amount || 1000 %>" required inputmode="numeric">
+      </label>
+    </div>
+    <div class="alert alert-error" data-candy-stock role="status" hidden>Candy is out of stock right now. Please try again later.</div>
+    <div class="candy-total"><span>Total <small class="muted" data-candy-unit></small></span><strong class="money" data-candy-total>–</strong></div>
+    <% if (limit) { %>
+    <p class="order-limit muted small" data-candy-limit>
+      Unpaid bill: <b data-candy-limit-used><%= formatMoney(limit.used, limit.currency) %></b> of <b><%= formatMoney(limit.limit, limit.currency) %></b> limit (USDT).
+      <span data-candy-limit-over hidden>This order goes over the limit: pay your current bill or order less.</span>
+    </p>
+    <% } %>
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+      <button class="btn btn-primary" data-order-btn data-candy-submit <%= close.closed ? 'disabled' : '' %>>Submit order</button>
+    </div>
+  </form>
+</dialog>
+<% } else if (orderError) { %><div class="alert alert-error" role="alert"><%= orderError %></div><% } %>
+
+<%- include('../partials/pay-dialog') %>
+
+<section class="card table-card">
+  <div class="card-head">
+    <h2>Candy orders</h2>
+    <div class="card-head-actions">
+      <span class="live" data-live>Live</span>
+      <button type="button" class="btn btn-sm btn-pay" data-pay-open><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg>Pay <span class="pay-amount" data-pay-amount></span></button>
+    </div>
+  </div>
+  <table class="table" data-table="user-candy">
+    <thead><tr><th>Date</th><th>Recipient</th><th>Candy</th><th>Sent</th><th>Total</th><th>Status</th><th>Payment</th></tr></thead>
+  </table>
+</section>
+<%- include('../partials/user-end') %>

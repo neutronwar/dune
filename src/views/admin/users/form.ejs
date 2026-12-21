@@ -1,7 +1,7 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <a href="/admin/users" class="back">← Back to users</a>
+    <a href="/admin/users" class="back"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Back to users</a>
     <h1><%= isNew ? 'Add user' : 'Edit user' %></h1>
   </div>
 </div>
@@ -39,10 +39,21 @@
         </select>
         <small class="muted field-hint">USD is paid with USDT via Binance + payment proof upload; Duitku QRIS is for Rupiah only.</small>
       </label>
-      <label>Price per order
+      <label>Invite Link price per order
         <input type="text" name="price" inputmode="decimal" maxlength="15" value="<%= typeof user.price === 'number' ? user.price : '' %>"
                placeholder="Default <%= formatMoney(DEFAULT_PRICE[user.currency || 'IDR'], user.currency || 'IDR') %>" data-price-input>
         <small class="muted field-hint">Leave blank to use the default price. USD may have decimals, e.g. 0.75.</small>
+      </label>
+    </div>
+    <% const candyPrice = (k) => (typeof user.candyPrices?.[k] === 'number' ? user.candyPrices[k] : ''); %>
+    <div class="form-row">
+      <label>Popularity price: Candy Cane
+        <input type="text" name="candyCanePrice" inputmode="decimal" maxlength="15" value="<%= candyPrice('candyCane') %>" placeholder="Not set">
+        <small class="muted field-hint">Per 1,000 candy, in the billing currency above.</small>
+      </label>
+      <label>Popularity price: Winter Gift Box
+        <input type="text" name="winterGiftBoxPrice" inputmode="decimal" maxlength="15" value="<%= candyPrice('winterGiftBox') %>" placeholder="Not set">
+        <small class="muted field-hint">Per 1,000 gift boxes, in the billing currency above.</small>
       </label>
     </div>
     <label class="check">

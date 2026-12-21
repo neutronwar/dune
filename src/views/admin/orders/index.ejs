@@ -1,42 +1,25 @@
 <%- include('../../partials/admin-start') %>
 <div class="page-head">
   <div>
-    <h1>Orders <span class="live" data-live>Live</span></h1>
+    <h1>Invite Link <span class="live" data-live>Live</span></h1>
     <p class="muted"><span data-total>–</span> orders found</p>
   </div>
-  <button type="button" class="btn btn-primary" data-open="order-dialog">+ Add order</button>
+  <button type="button" class="btn btn-primary" data-open="order-dialog"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add order</button>
 </div>
 
-<% const closeIso = orderClose.at ? orderClose.at.toISOString() : ''; %>
-<section class="card deadline-card">
-  <form method="post" action="/admin/settings/order-close" class="deadline-form" data-deadline-form>
-    <div class="deadline-info">
-      <h2>Order deadline</h2>
-      <p class="muted small">
-        <% if (!orderClose.at) { %>
-          No deadline set: users can order at any time.
-        <% } else if (orderClose.closed) { %>
-          <span class="badge badge-danger">Closed</span> Orders closed since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. Users cannot place new orders.
-        <% } else { %>
-          <span class="badge badge-ok">Open</span> Users can order until <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.
-        <% } %>
-        Admins can still add orders here.
-      </p>
-    </div>
-    <div class="deadline-fields">
-      <input type="datetime-local" name="closeAtLocal" data-local-input="<%= closeIso %>" required aria-label="Order deadline">
-      <input type="hidden" name="closeAt">
-      <button class="btn btn-primary btn-sm"><%= orderClose.at ? 'Update' : 'Set deadline' %></button>
-      <% if (orderClose.at) { %><button class="btn btn-ghost btn-sm" name="action" value="clear" formnovalidate>Remove</button><% } %>
-    </div>
-  </form>
-</section>
+<%- include('../../partials/deadline-card', {
+  action: '/admin/settings/order-close', title: 'Order deadline', close: orderClose,
+  noneText: 'No deadline set: users can order at any time.',
+  openText: 'Users can order until',
+  closedText: 'Users cannot place new orders.',
+  note: 'Admins can still add orders here.',
+}) %>
 
 <dialog id="order-dialog" class="dialog">
   <form class="form" data-order-form novalidate>
     <div class="dialog-head">
       <h2>Add order</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <div class="alert alert-error" data-order-form-error hidden></div>
     <label>Order owner
@@ -74,7 +57,7 @@
   <form class="form" data-owner-form novalidate>
     <div class="dialog-head">
       <h2>Change owner</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <div class="alert alert-error" data-owner-form-error hidden></div>
     <p class="muted small" data-owner-info></p>

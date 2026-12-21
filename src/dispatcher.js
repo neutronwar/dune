@@ -1,10 +1,9 @@
-// Pengiriman order otomatis ke server API (menu Server).
+// Pengiriman order otomatis ke server API. Hanya ada satu server yang memproses order (menu Settings, Server.current()).
 // Order baru masuk antrean (dispatch.status = queued). Dispatcher mengirimnya dengan
-// POST <apiUrl>/api/link {"url": link, "count": target - progres} (jumlah yang masih dibutuhkan order) ke server yang:
+// POST <apiUrl>/api/link {"url": link, "count": target - progres} (jumlah yang masih dibutuhkan order) ke server itu jika server:
 //   - mengaktifkan "Terima order otomatis",
 //   - tidak sedang memproses order: tidak memegang job yang masih berjalan, dan inProgress dari server = 0,
-//   - jumlah remaining terbaca dari GET /api/remaining?list=0; remaining terbanyak didahulukan. Remaining 0 tetap dikirimi
-//     order (server dengan remaining > 0 tetap didahulukan).
+//   - jumlah remaining terbaca dari GET /api/remaining?list=0. Remaining 0 tetap dikirimi order.
 //
 // Satu order satu job: order dikirim sekali, lalu dipegang server itu sampai job-nya BENAR-BENAR selesai.
 // Tidak ada pengiriman ulang otomatis (job ke-2) walau order belum mencapai target. Job dianggap masih berjalan selama:
@@ -24,11 +23,10 @@
 //   - server yang baru dikirimi job (< GRACE_MS) tetap dianggap sibuk walau ordernya sudah Selesai/Dibatalkan/dihapus;
 //   - "Kirim ulang" pada order yang sedang dipegang server tidak melepasnya: order dikirim lagi setelah job selesai.
 //
-// Satu order satu server: setelah pertama kali berhasil dikirim, order terikat ke server itu (dispatch.assignedServer).
-// Job berikutnya hanya dikirim ke server yang sama; jika server itu sibuk/offline, order menunggu.
-// Ikatan dilepas hanya jika server tersebut dihapus.
+// Data lama bisa berisi server lain: job yang masih berjalan di sana ditunggu sampai selesai, tetapi order baru, kirim
+// ulang, dan order yang tadinya terikat ke server itu (dispatch.assignedServer) dikirim ke server di Settings.
 //
-// Dispatcher berjalan saat ada perubahan order (event realtime), saat server ditambah/diubah, dan tiap 30 detik.
+// Dispatcher berjalan saat ada perubahan order (event realtime), saat Settings disimpan, dan tiap 30 detik.
 const Order = require('./models/Order');
 const Server = require('./models/Server');
 const serverApi = require('./serverApi');
@@ -242,13 +240,15 @@ async function requeue(order, lastError, { release = false } = {}) {
 
 async function cycle() {
   const servers = await Server.find().select('+apiKey');
+  const current = await Server.current({ withKey: true });
   const serversById = new Map(servers.map((s) => [String(s._id), s]));
   const busy = await reviewHeld(serversById);
 
   const queued = await Order.find({ 'dispatch.status': 'queued', status: { $in: ACTIVE } }).sort({ 'dispatch.queuedAt': 1, createdAt: 1 }).limit(100);
   if (!queued.length) return;
 
-  const free = servers.filter((s) => {
+  const free = [current].filter((s) => {
+    if (!s) return false;
     const id = String(s._id);
     return s.autoDispatch !== false && !busy.has(id) && !coolingDown(id) && !recentlySent(id);
   });
@@ -257,16 +257,15 @@ async function cycle() {
   // Cek ulang tanpa cache: server yang ternyata sudah memproses sesuatu tidak dikirimi job lagi
   const checked = await Promise.all(free.map(async (s) => ({ server: s, ...(await remainingOf(s, { fresh: true })) })));
   // Server yang sedang memproses job lain (inProgress > 0) atau remaining-nya tidak terbaca tidak dikirimi order.
-  // Remaining 0 tetap dikirimi; remaining terbanyak didahulukan.
-  const candidates = checked.filter((c) => c.count !== null && !(c.inProgress > 0)).sort((a, b) => b.count - a.count);
+  const candidates = checked.filter((c) => c.count !== null && !(c.inProgress > 0));
 
   for (const order of queued) {
     if (!candidates.length) break;
     let assigned = String(order.dispatch.assignedServer || '');
-    if (assigned && !serversById.has(assigned)) {
-      // Server tetapnya sudah dihapus: boleh ke server lain
+    if (assigned && assigned !== String(current._id)) {
+      // Terikat ke server lama yang sudah dihapus / tidak dipakai lagi: pindah ke server di Settings
       await Order.updateOne({ _id: order._id, 'dispatch.status': 'queued' }, { $set: { 'dispatch.assignedServer': null } });
-      log(`order ${order.code || order._id}: its assigned server was deleted, may be sent to another server`);
+      log(`order ${order.code || order._id}: its previous server is no longer used, will be sent to ${current.name}`);
       assigned = '';
     }
     let c;
@@ -393,7 +392,7 @@ async function start() {
   kick();
 }
 
-// Info untuk menu Server: antrean, order yang dipegang tiap server, cooldown
+// Info untuk menu Settings: antrean, order yang dipegang tiap server, cooldown
 async function overview() {
   const [queuedCount, stalledCount, holding] = await Promise.all([
     Order.countDocuments({ 'dispatch.status': 'queued', status: { $in: ACTIVE } }),

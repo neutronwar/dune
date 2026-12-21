@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-// Log event yang masuk lewat link webhook server (menu Server), dihapus otomatis setelah KEEP_DAYS hari.
+// Log event yang masuk lewat link webhook server (menu Settings), dihapus otomatis setelah KEEP_DAYS hari.
 // result:
 //   counted   = progres order +1
 //   duplicate = (hanya di balasan, tidak disimpan) event yang sama sudah pernah diterima, tidak dihitung lagi

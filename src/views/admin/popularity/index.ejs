@@ -1,0 +1,107 @@
+<%- include('../../partials/admin-start') %>
+<div class="page-head">
+  <div>
+    <h1>Popularity</h1>
+    <p class="muted" data-candy-meta aria-live="polite">Loading candy totals…</p>
+  </div>
+  <button type="button" class="btn" data-candy-reload><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Reload</button>
+</div>
+
+<div class="alert alert-error" data-candy-error role="alert" hidden></div>
+
+<section class="stats" aria-label="Candy totals">
+  <div class="stat"><span class="stat-label">Candy Cane</span><span class="stat-value" data-candy="candyCane">–</span><span class="stat-sub">total</span></div>
+  <div class="stat"><span class="stat-label">Winter Gift Box</span><span class="stat-value" data-candy="winterGiftBox">–</span><span class="stat-sub">total</span></div>
+  <div class="stat"><span class="stat-label">Connected accounts</span><span class="stat-value" data-candy="connectedAccounts">–</span><span class="stat-sub">included in the totals</span></div>
+</section>
+
+<%- include('../../partials/deadline-card', {
+  action: '/admin/popularity/deadline', title: 'Popularity deadline', close,
+  noneText: 'No deadline set: users can order at any time.',
+  openText: 'Users can order until',
+  closedText: 'New orders are rejected automatically.',
+  note: close.at ? 'Orders placed before the deadline can still be sent.' : '',
+}) %>
+
+<section class="card table-card">
+  <div class="card-head">
+    <h2>Candy orders <span class="live" data-live>Live</span></h2>
+    <div class="card-head-actions">
+      <span class="small muted" data-candy-todo aria-live="polite"></span>
+      <select data-candy-filter aria-label="Filter orders" class="select-sm">
+        <option value="open" selected>Open</option>
+        <option value="completed">Completed</option>
+        <option value="cancelled">Cancelled</option>
+        <option value="">All</option>
+      </select>
+    </div>
+  </div>
+  <form method="post" action="/admin/popularity/options" class="candy-options">
+    <label class="check"><input type="checkbox" name="auto" <%= options.auto ? 'checked' : '' %>> Send new orders right away, without approval or payment</label>
+    <label class="check"><input type="checkbox" name="leaveCurrent" <%= options.leaveCurrent ? 'checked' : '' %>> Allow senders to leave their current guild</label>
+    <label class="check"><input type="checkbox" name="leaveAfter" <%= options.leaveAfter ? 'checked' : '' %>> Leave the recipient's guild after sending</label>
+    <button class="btn btn-sm">Save</button>
+  </form>
+  <table class="table" data-table="admin-candy">
+    <thead><tr><th>Date</th><th>User</th><th>Recipient</th><th>Sent</th><th>Bill</th><th>Status</th><th class="actions-col">Actions</th></tr></thead>
+  </table>
+</section>
+
+<dialog id="candy-resolve" class="dialog">
+  <form class="form">
+    <div class="dialog-head">
+      <h2>Resolve order</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <p><strong data-resolve-order></strong><br><span class="small muted" data-resolve-reason></span></p>
+    <label>Candy that arrived in total
+      <input type="number" name="arrived" min="0" step="1" required inputmode="numeric">
+      <small class="muted field-hint">Check the balance in the game first. If this number is too low, sending the rest sends too much.</small>
+    </label>
+    <p class="small muted" data-resolve-bill></p>
+    <div class="alert alert-error" data-resolve-error role="alert" hidden></div>
+    <div class="form-actions">
+      <button type="submit" class="btn" name="action" value="resend">Send the rest</button>
+      <button type="submit" class="btn btn-primary" name="action" value="finish">Finish order</button>
+    </div>
+  </form>
+</dialog>
+
+<section class="card">
+  <h2>Send candy manually</h2>
+  <form class="form" data-candy-form data-close-at="<%= close.at ? close.at.toISOString() : '' %>">
+    <div class="form-row form-row-3">
+      <label>Recipient nickname
+        <input type="text" name="name" maxlength="13" required autocomplete="off" spellcheck="false">
+        <small class="muted field-hint">Must match the in-game nickname exactly.</small>
+      </label>
+      <label>Amount
+        <input type="number" name="amount" min="1" max="<%= maxAmount %>" step="1" value="1000" required inputmode="numeric">
+        <small class="muted field-hint">Total to send. If the stock is too low, nothing is sent.</small>
+      </label>
+      <label>Candy
+        <select name="itemId">
+          <option value="840">Candy Cane</option>
+          <option value="841">Winter Gift Box</option>
+        </select>
+      </label>
+    </div>
+    <div class="candy-guild" data-candy-guild>
+      <label class="check"><input type="checkbox" name="leaveCurrent"> Allow senders to leave their current guild</label>
+      <label class="check"><input type="checkbox" name="leaveAfter" checked> Leave the recipient's guild after sending</label>
+    </div>
+    <div class="alert alert-error" data-candy-form-error role="alert" hidden></div>
+    <div class="form-actions"><button class="btn btn-primary" data-candy-submit>Send candy</button></div>
+  </form>
+</section>
+
+<section class="card table-card">
+  <div class="card-head"><h2>Send history</h2></div>
+  <table class="table">
+    <thead><tr><th>Time</th><th>Recipient</th><th>Candy</th><th>Sent</th><th>Status</th><th>By</th></tr></thead>
+    <tbody data-candy-sends><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+  </table>
+</section>
+
+<script src="<%= asset('/js/popularity.js') %>" defer></script>
+<%- include('../../partials/admin-end') %>

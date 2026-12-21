@@ -1,0 +1,155 @@
+<%# Dialog pembayaran semua tagihan user (Invite Link + Popularity). Variabel: pay, price, currency. Diatur setupPay() di public/js/tables.js %>
+<dialog id="pay-dialog" class="dialog">
+  <div class="dialog-body">
+    <div class="dialog-head">
+      <h2>Payment</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="pay-summary" data-pay-summary>
+      <div class="pay-line"><span>Unpaid orders</span><strong data-pay-count>–</strong></div>
+      <div class="pay-line"><span>Price per order</span><strong data-pay-price><%= formatMoney(price, currency) %></strong></div>
+      <div class="pay-line"><span>Subtotal</span><strong data-pay-subtotal>–</strong></div>
+      <div class="pay-line pay-fee" data-pay-fee-line <%= pay.feePercent ? '' : 'hidden' %>>
+        <span><span data-pay-fee-label><%= pay.feeLabel %> (<%= pay.feePercent %>%)</span><small class="muted">Payment processing fee, charged on top of your bill</small></span>
+        <strong data-pay-fee>–</strong>
+      </div>
+      <div class="pay-total"><span>Total to pay</span><strong data-pay-total>–</strong></div>
+      <p class="pay-formula muted small" data-pay-formula></p>
+    </div>
+    <ul class="pay-codes" data-pay-codes hidden></ul>
+
+    <div class="pay-status" data-pay-status hidden></div>
+
+    <% if (pay.gateway === 'duitku') { %>
+    <div class="qris-wrap" data-qris-wrap>
+      <div class="qris-start" data-qris-start hidden>
+        <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
+        <p class="muted small">Click <b>Pay with QRIS</b>, then scan the QR with ShopeePay (or any other e-wallet / mobile banking app that supports QRIS). Orders become <b>Paid</b> automatically once payment succeeds, no proof upload needed.</p>
+        <% if (pay.feePercent) { %><p class="muted small">A <%= pay.feePercent %>% <%= pay.feeLabel.toLowerCase() %> is added to the QR amount.</p><% } %>
+      </div>
+      <div class="qris-box" data-qris-box hidden>
+        <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
+        <img class="qris-img" data-qris-img alt="QRIS code to pay" hidden>
+        <a class="btn btn-sm btn-primary" data-qris-link target="_blank" rel="noopener" hidden>Open payment page</a>
+        <div class="qris-amount"><span>Pay exactly</span><strong data-qris-amount>–</strong></div>
+        <div class="qris-timer" data-qris-timer></div>
+        <div class="muted small" data-qris-meta></div>
+        <div class="qris-actions">
+          <a class="btn btn-sm btn-ghost" data-qris-download download="qris.png" hidden><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Save QR</a>
+          <button type="button" class="btn btn-sm btn-ghost" data-qris-cancel>Cancel QR</button>
+        </div>
+        <p class="muted small qris-wait"><span class="dot-pulse"></span> Waiting for payment… this page updates automatically.</p>
+      </div>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Close</button>
+      <button type="button" class="btn btn-primary" data-qris-create hidden>Pay with QRIS</button>
+    </div>
+    <% } else if (pay.gateway === 'binance') { const bn = pay.binance; %>
+    <div data-usdt-wrap>
+      <div class="qris-start" data-usdt-start hidden>
+        <strong>Pay with USDT via Binance</strong>
+        <p class="muted small">You get an exact amount to send. Orders become <b>Paid</b> automatically once the USDT arrives, no payment proof needed.</p>
+      </div>
+      <div class="pay-account pay-binance" data-usdt-box hidden>
+        <span class="pay-account-label">1. Send exactly this amount (1 USDT = $1)</span>
+        <div class="pay-account-row usdt-amount">
+          <span><strong class="pay-number" data-usdt-amount>–</strong> USDT</span>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <p class="small usdt-exact">Include every digit: the last ones identify your payment. A different amount is not detected automatically.</p>
+        <span class="pay-account-label">2. Send it to</span>
+        <% if (bn.payId) { %>
+        <div class="pay-account-row">
+          <span class="pay-method">Binance Pay ID</span>
+          <strong class="pay-number"><%= bn.payId %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <% if (bn.name) { %><span class="pay-account-name">Name: <b><%= bn.name %></b></span><% } %>
+        <% } %>
+        <% if (bn.address) { %>
+        <div class="pay-account-row">
+          <span class="pay-method"><%= bn.payId ? 'or ' : '' %>USDT · <%= bn.network %></span>
+          <strong class="pay-number pay-address"><%= bn.address %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <span class="pay-account-name small">Send via the <b><%= bn.network %></b> network only. Wrong network = funds will not arrive. The amount that <b>arrives</b> must match, so add the network fee on top.</span>
+        <% } %>
+        <div class="usdt-foot">
+          <span class="qris-timer" data-usdt-timer></span>
+          <button type="button" class="btn btn-sm btn-ghost" data-usdt-cancel>Cancel</button>
+        </div>
+        <p class="muted small qris-wait" data-usdt-waiting><span class="dot-pulse"></span> Waiting for payment… this page updates automatically.</p>
+      </div>
+    </div>
+
+    <div data-pay-form-wrap>
+      <div class="pay-account" data-pay-other hidden>
+        <span class="pay-account-label">Pay only to</span>
+        <div class="pay-account-row">
+          <span class="pay-method" data-pay-method></span>
+          <strong class="pay-number" data-pay-number>-</strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <span class="pay-account-name">Name: <b data-pay-name>-</b></span>
+      </div>
+      <details class="usdt-proof" data-usdt-proof>
+        <summary>Already paid but not detected? Upload a payment proof</summary>
+        <%- include('proof-form') %>
+        <div class="form-actions"><button type="submit" class="btn" form="proof-form" data-proof-submit>Submit payment proof</button></div>
+      </details>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Close</button>
+      <button type="button" class="btn btn-primary" data-usdt-create hidden>Pay with Binance</button>
+    </div>
+    <% } else { %>
+    <div data-pay-form-wrap>
+      <% if (pay.binance) { const bn = pay.binance; %>
+      <div class="pay-account pay-binance">
+        <span class="pay-account-label">Pay with USDT via Binance</span>
+        <div class="pay-usdt">Send exactly <strong data-pay-usdt>– USDT</strong> <span class="muted small">(1 USDT = $1)</span></div>
+        <% if (bn.payId) { %>
+        <div class="pay-account-row">
+          <span class="pay-method">Binance Pay ID</span>
+          <strong class="pay-number"><%= bn.payId %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <% if (bn.name) { %><span class="pay-account-name">Name: <b><%= bn.name %></b></span><% } %>
+        <% } %>
+        <% if (bn.address) { %>
+        <div class="pay-account-row">
+          <span class="pay-method">USDT · <%= bn.network %></span>
+          <strong class="pay-number pay-address"><%= bn.address %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <span class="pay-account-name small">Send via the <b><%= bn.network %></b> network only. Wrong network = funds will not arrive.</span>
+        <% } %>
+        <% if (!bn.payId && !bn.address) { %>
+        <p class="pay-account-name">The Binance payment destination has not been set by the admin. Contact the admin before paying.</p>
+        <% } %>
+      </div>
+      <% } else { %>
+      <div class="pay-account">
+        <span class="pay-account-label">Pay only to</span>
+        <div class="pay-account-row">
+          <span class="pay-method" data-pay-method><%= pay.method %></span>
+          <strong class="pay-number" data-pay-number><%= pay.account || '-' %></strong>
+          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
+        </div>
+        <span class="pay-account-name">Name: <b data-pay-name><%= pay.name || '-' %></b></span>
+      </div>
+      <% } %>
+
+      <%- include('proof-form') %>
+    </div>
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-ghost" data-close>Close</button>
+      <button type="submit" class="btn btn-primary" form="proof-form" data-proof-submit>Submit payment proof</button>
+    </div>
+    <% } %>
+  </div>
+</dialog>

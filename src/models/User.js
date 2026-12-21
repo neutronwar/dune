@@ -24,6 +24,11 @@ const userSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     // Harga per order khusus user ini (null = harga default mata uangnya, lihat src/utils/money.js)
     price: { type: Number, min: 0, default: null },
+    // Harga Popularity per 1.000 candy, dalam mata uang user (null = belum diatur, tidak ada harga default)
+    candyPrices: {
+      candyCane: { type: Number, min: 0, default: null },
+      winterGiftBox: { type: Number, min: 0, default: null },
+    },
     // Mata uang tagihan user: IDR (bisa QRIS Duitku) atau USD (selalu pembayaran manual)
     currency: { type: String, enum: CURRENCY_CODES, default: 'IDR' },
     lastLoginAt: { type: Date },

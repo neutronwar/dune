@@ -1,0 +1,9 @@
+<%# Form upload bukti bayar di dialog Pay. Variabel: pay %>
+<form method="post" action="/payments" enctype="multipart/form-data" class="proof-form" id="proof-form" data-proof-form>
+  <label class="proof-drop" data-proof-drop>
+    <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required data-proof-input>
+    <img alt="Payment proof preview" data-proof-preview hidden>
+    <span class="proof-drop-text" data-proof-text><strong><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Upload payment proof</strong><br><span class="muted small"><%= pay.binance ? 'Screenshot of the Binance transaction details (amount, date, transaction ID/TxID)' : 'Screenshot/photo of the transfer' %> · JPG, PNG, or WEBP · max. <%= pay.proofMaxMb %> MB</span></span>
+  </label>
+  <p class="muted small pay-note"><%= pay.binance ? `Send USDT matching the total to pay${pay.feePercent ? ` (bill + ${pay.feePercent}% ${pay.feeLabel.toLowerCase()})` : ''}; network fees are paid by the sender. Then upload the proof.` : `Transfer the total to pay${pay.feePercent ? ` (bill + ${pay.feePercent}% ${pay.feeLabel.toLowerCase()})` : ''}, then submit the proof.` %> The admin will verify it and the order status changes to <b>Paid</b>.</p>
+</form>

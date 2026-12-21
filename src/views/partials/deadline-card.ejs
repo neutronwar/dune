@@ -1,0 +1,25 @@
+<%# Kartu batas waktu (admin). Variabel: action (URL form), title, close ({ at, closed }), noneText, closedText, openText, note (opsional) %>
+<% const closeIso = close.at ? close.at.toISOString() : ''; %>
+<section class="card deadline-card">
+  <form method="post" action="<%= action %>" class="deadline-form" data-deadline-form>
+    <div class="deadline-info">
+      <h2><%= title %></h2>
+      <p class="muted small">
+        <% if (!close.at) { %>
+          <%= noneText %>
+        <% } else if (close.closed) { %>
+          <span class="badge badge-danger">Closed</span> Since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. <%= closedText %>
+        <% } else { %>
+          <span class="badge badge-ok">Open</span> <%= openText %> <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.
+        <% } %>
+        <%= locals.note || '' %>
+      </p>
+    </div>
+    <div class="deadline-fields">
+      <input type="datetime-local" name="closeAtLocal" data-local-input="<%= closeIso %>" required aria-label="<%= title %>">
+      <input type="hidden" name="closeAt">
+      <button class="btn btn-primary btn-sm"><%= close.at ? 'Update' : 'Set deadline' %></button>
+      <% if (close.at) { %><button class="btn btn-ghost btn-sm" name="action" value="clear" formnovalidate>Remove</button><% } %>
+    </div>
+  </form>
+</section>

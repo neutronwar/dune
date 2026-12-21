@@ -18,6 +18,7 @@
     return parts.length ? parts.join(' + ') : money(0);
   };
   const rupiah = (n) => money(n, 'IDR');
+  const count = (n) => Number(n || 0).toLocaleString('en-US'); // jumlah candy, mis. 1,000
 
   const LANG = {
     emptyTable: 'No data yet',
@@ -71,6 +72,9 @@
 
   /* ----------------------------- Potongan HTML ---------------------------- */
 
+  // Ikon dari sprite views/partials/icons.ejs
+  const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+
   const html = {
     badge: (s) => `<span class="badge status-${esc(s)}">${esc(STATUS_LABEL[s] || s)}</span>`,
     progress: (o) => {
@@ -83,7 +87,7 @@
     link: (l, max) =>
       `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer nofollow" title="${esc(l)}" class="link-text">${esc(shortLink(l, max))}</a>`,
     go: (l, clickUrl) =>
-      `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-go" data-click-url="${esc(clickUrl)}">Go to link ↗</a>`,
+      `<a href="${esc(l)}" target="_blank" rel="noopener noreferrer nofollow" class="btn btn-sm btn-go" data-click-url="${esc(clickUrl)}">Go to link${icon('external')}</a>`,
     statusSelect: (o) =>
       `<select class="status-select status-${esc(o.status)}" data-status-select aria-label="Change status">${Object.entries(STATUS_LABEL)
         .map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${v}</option>`)
@@ -98,22 +102,22 @@
     },
     // Tanda laporan kurang (tampil selama order belum Selesai lagi)
     reportChip: (o) => (o.report && o.status !== 'completed'
-      ? `<span class="report-chip" title="${esc(o.report.note || 'Reported short by user')}">⚠ Reported short ${Number(o.report.short) || ''}${o.report.note ? ` · ${esc(o.report.note.length > 40 ? `${o.report.note.slice(0, 40)}…` : o.report.note)}` : ''}</span>`
+      ? `<span class="report-chip" title="${esc(o.report.note || 'Reported short by user')}">${icon('alert')}Reported short ${Number(o.report.short) || ''}${o.report.note ? ` · ${esc(o.report.note.length > 40 ? `${o.report.note.slice(0, 40)}…` : o.report.note)}` : ''}</span>`
       : ''),
     roleBadge: (r) => `<span class="badge badge-${esc(r)}">${esc(r)}</span>`,
-    // Status pengiriman ke server API (menu Server)
+    // Status pengiriman ke server API (menu Settings)
     dispatchChip: (o) => {
       const d = o.dispatch;
       if (!d) return '';
       if (d.status === 'sent') {
-        return `<span class="dispatch-chip is-sent" title="Processed by server ${esc(d.server || '')}${d.sentAt ? ` since ${esc(fmtDateTime(d.sentAt))}` : ''}${d.resend ? ' · Resend requested: a new job will be sent after this job finishes' : ''}">🖥 ${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}${d.resend ? ' · ↻ queued' : ''}</span>`;
+        return `<span class="dispatch-chip is-sent" title="Processed by server ${esc(d.server || '')}${d.sentAt ? ` since ${esc(fmtDateTime(d.sentAt))}` : ''}${d.resend ? ' · Resend requested: a new job will be sent after this job finishes' : ''}">${icon('server')}${esc(d.server || 'server')}${d.jobId ? ` · job ${esc(d.jobId)}` : ''}${d.resend ? ' · ↻ queued' : ''}</span>`;
       }
-      if (d.status === 'done') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Job finished, order has not reached its target')}">⏹ Job finished${d.server ? ` on ${esc(d.server)}` : ''}</span>`;
-      if (d.status === 'stalled') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Resending stopped')}">⚠ Stuck on server</span>`;
-      if (d.status === 'sending') return `<span class="dispatch-chip">⇡ Sending to ${esc(d.server || 'server')}…</span>`;
+      if (d.status === 'done') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Job finished, order has not reached its target')}">${icon('stop')}Job finished${d.server ? ` on ${esc(d.server)}` : ''}</span>`;
+      if (d.status === 'stalled') return `<span class="dispatch-chip is-stalled" title="${esc(d.lastError || 'Resending stopped')}">${icon('alert')}Stuck on server</span>`;
+      if (d.status === 'sending') return `<span class="dispatch-chip">${icon('upload')}Sending to ${esc(d.server || 'server')}…</span>`;
       const fail = d.attempts ? ` · failed ${d.attempts}×` : '';
-      if (d.assignedServer) return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || `This order is only sent to ${d.assignedServer}: waiting for that server to be free`)}">⏳ Waiting for ${esc(d.assignedServer)}${fail}</span>`;
-      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Waiting for a free server')}">⏳ Queued for server${fail}</span>`;
+      if (d.assignedServer) return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Waiting for the server to be free')}">${icon('clock')}Waiting for server${fail}</span>`;
+      return `<span class="dispatch-chip is-queued" title="${esc(d.lastError || 'Waiting for the server to be free')}">${icon('clock')}Queued for server${fail}</span>`;
     },
   };
 
@@ -257,7 +261,7 @@
             const active = ['pending', 'processing'].includes(o.status);
             const canSend = active && (!o.dispatch || ['sent', 'done', 'stalled'].includes(o.dispatch.status) && !o.dispatch.resend);
             const send = canSend
-              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? `Send again to ${esc(o.dispatch.assignedServer || o.dispatch.server)} (the order is not moved to another server)` : 'Send this order to a free server'}">${o.dispatch ? 'Resend' : 'Send to server'}</button>`
+              ? `<button type="button" class="btn btn-sm" data-dispatch-order="${esc(o.id)}" title="${o.dispatch && (o.dispatch.assignedServer || o.dispatch.server) ? 'Send this order to the server again' : 'Send this order to the server'}">${o.dispatch ? 'Resend' : 'Send to server'}</button>`
               : '';
             const owner = `<button type="button" class="btn btn-sm btn-ghost" data-owner-order="${esc(o.id)}"${o.paymentStatus === 'pending' ? ' title="Payment in progress: approve, reject, or cancel it first"' : ' title="Move this order to another user"'}>Owner</button>`;
             return `${send}${owner}<button type="button" class="btn btn-sm btn-danger" data-delete-order="${esc(o.id)}">Delete</button>`;
@@ -336,7 +340,7 @@
       const btn = e.target.closest('[data-dispatch-order]');
       if (!btn) return;
       if (btn.textContent === 'Resend'
-        && !(await confirmUI({ title: 'Resend order?', message: 'This order has already been sent to a server. Resending sends it again to the same server once it is free (it is not moved to another server).', okText: 'Resend' }))) return;
+        && !(await confirmUI({ title: 'Resend order?', message: 'This order has already been sent to the server. Resending sends it again once the server is free.', okText: 'Resend' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/orders/${btn.dataset.dispatchOrder}/dispatch`)).message);
@@ -461,7 +465,7 @@
       ajax: (data, callback) => ajax(data, (json) => { updateCounts(json.last24h); callback(json); }),
       columns: [
         { data: 'at', name: 'createdAt', className: 'nowrap', render: (d, t, e) => html.stack(fmtDate(e.eventTime || d), new Date(e.eventTime || d).toLocaleTimeString('id-ID')) },
-        { data: 'server', orderable: false, render: (s) => (s ? `<a href="/admin/server/${esc(s.id)}">${esc(s.name)}</a>` : '<span class="muted">(deleted)</span>') },
+        { data: 'server', orderable: false, render: (s) => (s ? `<a href="/admin/settings">${esc(s.name)}</a>` : '<span class="muted">(deleted)</span>') },
         { data: 'source', orderable: false, render: (s, t, e) => sourceHtml(s, e) },
         { data: 'iggId', name: 'iggId', render: (v) => (v ? `<span class="code-text">${esc(v)}</span>` : '<span class="muted">–</span>') },
         {
@@ -519,7 +523,7 @@
             ${kv([
               ['Received', esc(fmtDateTime(d.at))],
               ['Event time', d.eventTime ? esc(fmtDateTime(d.eventTime)) : ''],
-              ['Server', d.server ? `<a href="/admin/server/${esc(d.server.id)}">${esc(d.server.name)}</a>` : '(deleted)'],
+              ['Server', d.server ? `<a href="/admin/settings">${esc(d.server.name)}</a>` : '(deleted)'],
               ['Event', esc(d.event || '–')],
               ['Result', resultBadge(d)],
               ['Order', d.order ? `<a href="/admin/orders?q=${encodeURIComponent(d.order.code || '')}" class="code-text">${esc(d.order.code || d.order.id)}</a> · ${esc(STATUS_LABEL[d.order.status] || d.order.status)} · ${esc(`${d.order.clicks}/${d.order.target}`)}` : ''],
@@ -567,7 +571,7 @@
       serverSide: true,
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
-      order: [[4, 'desc']],
+      order: [[5, 'desc']],
       language: { ...LANG, searchPlaceholder: 'Search name or username…' },
       ajax: serverAjax('/admin/api/users', () => ({ role: roleFilter ? roleFilter.value : '' })),
       columns: [
@@ -588,6 +592,14 @@
             const price = `${money(u.price, u.currency)}/order${u.customPrice ? '' : ' (default)'}`;
             if (!u.unpaidCount) return html.stack(`<span class="muted">${money(0, u.currency)}</span>`, [price, pending].filter(Boolean).join(' · '));
             return html.stack(`<strong class="money due">${moneyTotals(v)}</strong>`, `${u.unpaidCount} order · now ${price}${pending ? ` · ${pending}` : ''}`);
+          },
+        },
+        {
+          data: 'candyPrices', orderable: false,
+          render: (p, t, u) => {
+            if (p.candyCane === null && p.winterGiftBox === null) return '<span class="muted">Not set</span>';
+            const line = (label, v) => `<span class="nowrap"><span class="muted">${label}</span> ${v === null ? '–' : money(v, u.currency)}</span>`;
+            return `${line('Candy Cane', p.candyCane)}<br>${line('Gift Box', p.winterGiftBox)}`;
           },
         },
         { data: 'createdAt', name: 'createdAt', render: fmtDate },
@@ -644,14 +656,14 @@
     };
     const fileIcon = (name, mime) => {
       const ext = (String(name).split('.').pop() || '').toLowerCase();
-      if (/^image\//.test(mime)) return '🖼️';
-      if (/^video\//.test(mime)) return '🎬';
-      if (/^audio\//.test(mime)) return '🎵';
-      if (ext === 'pdf') return '📕';
-      if (['zip', 'rar', '7z', 'gz', 'tar'].includes(ext)) return '🗜️';
-      if (['xls', 'xlsx', 'csv'].includes(ext)) return '📊';
-      if (['doc', 'docx', 'txt', 'md', 'rtf'].includes(ext)) return '📝';
-      return '📄';
+      if (/^image\//.test(mime)) return icon('image');
+      if (/^video\//.test(mime)) return icon('video');
+      if (/^audio\//.test(mime)) return icon('audio');
+      if (ext === 'pdf') return icon('text');
+      if (['zip', 'rar', '7z', 'gz', 'tar'].includes(ext)) return icon('archive');
+      if (['xls', 'xlsx', 'csv'].includes(ext)) return icon('sheet');
+      if (['doc', 'docx', 'txt', 'md', 'rtf'].includes(ext)) return icon('text');
+      return icon('file');
     };
 
     const ajax = serverAjax('/admin/files/api', () => ({}));
@@ -681,7 +693,7 @@
         {
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, f) =>
-            `<a href="/admin/files/${esc(f.id)}/download" class="btn btn-sm btn-primary" download>⬇ Download</a>
+            `<a href="/admin/files/${esc(f.id)}/download" class="btn btn-sm btn-primary" download>${icon('download')}Download</a>
             <button type="button" class="btn btn-sm btn-danger" data-delete-file="${esc(f.id)}" data-name="${esc(f.name)}">Delete</button>`,
         },
       ],
@@ -900,6 +912,40 @@
     }
   }
 
+  /* --------------------- Potongan tabel pembayaran (user & admin) --------------------- */
+
+  const REVIEW_LABEL = { pending: 'Awaiting verification', approved: 'Approved', rejected: 'Rejected', expired: 'Expired', cancelled: 'Cancelled' };
+  const QRIS_LABEL = { pending: 'Awaiting payment', approved: 'Paid (automatic)' };
+  const isQris = (p) => p.gateway === 'duitku';
+  const isAuto = (p) => ['duitku', 'binance'].includes(p.gateway); // lunas otomatis, tanpa bukti
+  const reviewBadge = (p) => {
+    const label = (isAuto(p) && QRIS_LABEL[p.status]) || REVIEW_LABEL[p.status] || p.status;
+    const b = `<span class="badge review-${esc(p.status)}">${esc(label)}</span>`;
+    const by = p.reviewedBy ? `by @${esc(p.reviewedBy.username)}` : isAuto(p) && p.status === 'pending' && p.expiresAt ? `valid until ${esc(fmtTime(p.expiresAt))}` : '';
+    const note = p.note ? `“${esc(p.note)}”` : '';
+    return [by, note].some(Boolean) ? html.stack(b, [by, note].filter(Boolean).join(' · ')) : b;
+  };
+  const codesText = (codes) => {
+    const list = (codes || []).filter(Boolean);
+    return list.length > 3 ? `${list.slice(0, 3).join(', ')} +${list.length - 3}` : list.join(', ');
+  };
+  const CHANNEL = { duitku: ['Duitku', 'gw-qris'], binance: ['Binance', 'gw-binance'], transfer: ['Manual transfer', 'gw-transfer'] };
+  const payMethod = (p) => {
+    const [label, cls] = CHANNEL[p.channel];
+    return html.stack(`<span class="badge ${cls}">${label}</span>`, [esc(p.method), p.payAmount && `${esc(p.payAmount)} USDT`, p.reference && `<span class="code-text">${esc(p.reference)}</span>`].filter(Boolean).join(' · '));
+  };
+  const payOrders = (p) => {
+    const list = (p.codes || []).filter(Boolean);
+    if (!list.length) return `${p.count} order(s)`;
+    return `<details class="pay-orders"><summary>${p.count} order(s)</summary><ul>${list.map((c) => `<li class="code-text">${esc(c)}</li>`).join('')}</ul></details>`;
+  };
+  const payTotal = (p) => html.stack(
+    `<strong class="money ${p.status === 'approved' ? 'paid' : ''}">${money(p.amount, p.currency)}</strong>`,
+    p.fee ? `${money(p.subtotal, p.currency)} + ${esc(p.feeLabel)} ${money(p.fee, p.currency)}` : 'no fee');
+  const payStatus = (p) => (p.paidAt
+    ? `<div class="cell-stack">${reviewBadge(p)}<div class="small muted">Paid ${esc(fmtDateTime(p.paidAt))}</div></div>`
+    : reviewBadge(p));
+
   /* --------------------------- Admin: pembayaran --------------------------- */
 
   const payUsersTable = document.querySelector('table[data-table="admin-pay-users"]');
@@ -914,7 +960,7 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[1, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Search name or username…', emptyTable: 'No bills. All orders are paid 🎉', zeroRecords: 'No matching users' },
+      language: { ...LANG, searchPlaceholder: 'Search name or username…', emptyTable: 'No bills. All orders are paid.', zeroRecords: 'No matching users' },
       ajax: serverAjax('/admin/payments/api/users', () => ({ show: showAll?.checked ? 'all' : '' })),
       columns: [
         { data: 'name', name: 'name', render: (n, t, r) => userCell(r) },
@@ -930,7 +976,7 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (d, t, r) =>
             `<a class="btn btn-sm btn-ghost" href="/admin/orders?q=${encodeURIComponent(r.username || '')}" data-orders-of="${esc(r.username || '')}">Orders</a>${r.unpaidCount
-              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${esc(moneyTotals(r.unpaidTotals))}">✓ Mark paid</button>`
+              ? ` <button type="button" class="btn btn-sm btn-primary" data-pay-user="${esc(r.id)}" data-name="${esc(r.name || 'user')}" data-count="${r.unpaidCount}" data-total="${esc(moneyTotals(r.unpaidTotals))}">${icon('check')}Mark paid</button>`
               : ''}`,
         },
       ],
@@ -941,7 +987,7 @@
       searchDelay: 350,
       lengthMenu: [10, 25, 50, 100],
       order: [[0, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Search code, name, or username…', emptyTable: 'No payments yet.' },
+      language: { ...LANG, searchPlaceholder: 'Search code, name, or username…', emptyTable: 'No paid orders yet.' },
       ajax: serverAjax('/admin/payments/api/history', () => ({})),
       columns: [
         { data: 'paidAt', name: 'paidAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
@@ -959,20 +1005,6 @@
     /* ---- Verifikasi bukti bayar ---- */
     const verifyTable = document.querySelector('table[data-table="admin-pay-verify"]');
     const verifyStatus = document.querySelector('[data-verify-status]');
-    const REVIEW_LABEL = { pending: 'Awaiting verification', approved: 'Approved', rejected: 'Rejected', expired: 'Expired', cancelled: 'Cancelled' };
-    const QRIS_LABEL = { pending: 'Awaiting payment', approved: 'Paid (automatic)' };
-    const isQris = (p) => p.gateway === 'duitku';
-    const reviewBadge = (p) => {
-      const label = (isQris(p) && QRIS_LABEL[p.status]) || REVIEW_LABEL[p.status] || p.status;
-      const b = `<span class="badge review-${esc(p.status)}">${esc(label)}</span>`;
-      const by = p.reviewedBy ? `by @${esc(p.reviewedBy.username)}` : isQris(p) && p.status === 'pending' && p.expiresAt ? `valid until ${esc(fmtTime(p.expiresAt))}` : '';
-      const note = p.note ? `“${esc(p.note)}”` : '';
-      return [by, note].some(Boolean) ? html.stack(b, [by, note].filter(Boolean).join(' · ')) : b;
-    };
-    const codesText = (codes) => {
-      const list = (codes || []).filter(Boolean);
-      return list.length > 3 ? `${list.slice(0, 3).join(', ')} +${list.length - 3}` : list.join(', ');
-    };
     const dtVerify = verifyTable && new DataTable(verifyTable, baseOptions(verifyTable, {
       serverSide: true,
       searchDelay: 350,
@@ -992,21 +1024,55 @@
         },
         {
           data: 'proofUrl', orderable: false,
-          render: (u, t, p) => (isQris(p)
-            ? html.stack(`<span class="badge gw-qris">QRIS · Duitku</span>`, p.reference ? `<span class="code-text">${esc(p.reference)}</span>` : '')
+          render: (u, t, p) => (isAuto(p)
+            ? html.stack(isQris(p) ? '<span class="badge gw-qris">QRIS · Duitku</span>' : '<span class="badge gw-binance">USDT · Binance</span>', p.reference ? `<span class="code-text">${esc(p.reference)}</span>` : p.payAmount ? `${esc(p.payAmount)} USDT` : '')
             : `<button type="button" class="proof-thumb" data-view-proof="${esc(p.id)}" title="View payment proof"><img src="${esc(u)}" alt="Payment proof" loading="lazy"></button>`),
         },
         { data: 'status', orderable: false, render: (s, t, p) => reviewBadge(p) },
         {
           data: null, orderable: false, className: 'actions dt-right',
-          render: (d, t, p) => (isQris(p)
-            ? (p.status === 'pending' ? `<button type="button" class="btn btn-sm btn-ghost" data-check-qris="${esc(p.id)}">↻ Check status</button>` : '')
+          render: (d, t, p) => (isAuto(p)
+            ? (p.status === 'pending' ? `<button type="button" class="btn btn-sm btn-ghost" data-check-qris="${esc(p.id)}">${icon('refresh')}Check status</button>` : '')
             : p.status === 'pending'
-            ? `<button type="button" class="btn btn-sm btn-primary" data-approve="${esc(p.id)}">✓ Approve</button> <button type="button" class="btn btn-sm btn-danger" data-reject="${esc(p.id)}">Reject</button>`
+            ? `<button type="button" class="btn btn-sm btn-primary" data-approve="${esc(p.id)}">${icon('check')}Approve</button> <button type="button" class="btn btn-sm btn-danger" data-reject="${esc(p.id)}">Reject</button>`
             : `<button type="button" class="btn btn-sm btn-ghost" data-view-proof="${esc(p.id)}">View</button>`),
         },
       ],
     }));
+
+    /* ---- Riwayat pembayaran per transaksi (Duitku / Binance / transfer) ---- */
+    const txTable = document.querySelector('table[data-table="admin-pay-tx"]');
+    const txChannel = document.querySelector('[data-tx-channel]');
+    const txStatus = document.querySelector('[data-tx-status]');
+    const loadTx = serverAjax('/admin/payments/api/transactions', () => ({ channel: txChannel.value, status: txStatus.value }));
+    const dtTx = new DataTable(txTable, baseOptions(txTable, {
+      serverSide: true,
+      searchDelay: 350,
+      lengthMenu: [10, 25, 50, 100],
+      order: [[0, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Search code, reference, or user…', emptyTable: 'No payments here.' },
+      ajax: (data, callback) => loadTx(data, (res) => {
+        if (res.received) document.querySelector('[data-tx-received]').textContent = moneyTotals(res.received);
+        callback(res);
+      }),
+      columns: [
+        { data: 'createdAt', name: 'createdAt', render: (d) => html.stack(fmtDate(d), fmtTime(d)) },
+        { data: 'user', orderable: false, render: userCell },
+        { data: 'channel', orderable: false, render: (c, t, p) => payMethod(p) },
+        { data: 'count', orderable: false, render: (c, t, p) => payOrders(p) },
+        { data: 'amount', name: 'amount', render: (v, t, p) => payTotal(p) },
+        { data: 'status', orderable: false, render: (s, t, p) => payStatus(p) },
+        {
+          data: null, orderable: false, className: 'actions dt-right',
+          render: (d, t, p) => (p.proofUrl ? `<button type="button" class="btn btn-sm btn-ghost" data-view-proof="${esc(p.id)}">View proof</button>` : ''),
+        },
+      ],
+    }));
+    [txChannel, txStatus].forEach((el) => el.addEventListener('change', () => dtTx.ajax.reload()));
+    txTable.addEventListener('click', (e) => {
+      const view = e.target.closest('[data-view-proof]');
+      if (view) openProof(view.dataset.viewProof, dtTx);
+    });
 
     // Ringkasan angka di atas
     const refreshStats = async () => {
@@ -1026,16 +1092,17 @@
       dtVerify?.ajax.reload(null, false);
       dtUsers.ajax.reload(null, false);
       dtHistory.ajax.reload(null, false);
+      dtTx.ajax.reload(null, false);
       refreshStats();
     }, 300);
 
-    // Tab tanpa memuat ulang halaman (#verifikasi / #tagihan / #riwayat)
+    // Tab tanpa memuat ulang halaman (#verify / #bills / #history / #orders)
     const tabs = document.querySelectorAll('[data-pay-tab]');
-    const TAB_HASH = { verify: '#verify', bills: '#bills', history: '#history' };
+    const TAB_HASH = { verify: '#verify', bills: '#bills', history: '#history', orders: '#orders' };
     const showTab = (name) => {
       tabs.forEach((t) => t.classList.toggle('active', t.dataset.payTab === name));
       document.querySelectorAll('[data-pay-panel]').forEach((p) => { p.hidden = p.dataset.payPanel !== name; });
-      ({ verify: dtVerify, bills: dtUsers, history: dtHistory })[name]?.columns.adjust();
+      ({ verify: dtVerify, bills: dtUsers, history: dtTx, orders: dtHistory })[name]?.columns.adjust();
       history.replaceState(null, '', TAB_HASH[name]);
     };
     document.querySelectorAll('[data-pay-tab], [data-pay-tab-link]').forEach((t) => t.addEventListener('click', (e) => {
@@ -1062,7 +1129,7 @@
         ]
         : [];
       if (approve) {
-        const ok = await confirmUI({ title: 'Approve payment?', message: 'All orders in this payment proof will be marked as Paid.', details, tone: 'success', okText: '✓ Approve' });
+        const ok = await confirmUI({ title: 'Approve payment?', message: 'All orders in this payment proof will be marked as Paid.', details, tone: 'success', okText: 'Approve' });
         if (!ok) return false;
       } else {
         const note = await confirmUI({
@@ -1078,8 +1145,8 @@
         return true;
       } catch (err) { toast(err.message, 'error'); reloadAll(); return false; }
     }
-    function openProof(id) {
-      const row = dtVerify.row(`#row-${id}`).data();
+    function openProof(id, table = dtVerify) {
+      const row = table.row(`#row-${id}`).data();
       if (!row || !proofDialog) return;
       proofDialog.dataset.id = id;
       proofDialog.querySelector('[data-proof-img]').src = row.proofUrl;
@@ -1119,7 +1186,7 @@
       const btn = e.target.closest('[data-pay-user]');
       if (!btn) return;
       const { name, count, total } = btn.dataset;
-      if (!(await confirmUI({ title: 'Mark as paid?', message: `All bills of ${name} will be marked as Paid.`, details: [['Count', `${count} order(s)`], ['Total', total]], tone: 'success', okText: '✓ Mark paid' }))) return;
+      if (!(await confirmUI({ title: 'Mark as paid?', message: `All bills of ${name} will be marked as Paid.`, details: [['Count', `${count} order(s)`], ['Total', total]], tone: 'success', okText: 'Mark paid' }))) return;
       btn.disabled = true;
       try {
         toast((await api('POST', `/admin/payments/users/${btn.dataset.payUser}/pay`)).message);
@@ -1191,92 +1258,11 @@
     live.on(debounce(refresh, 300));
   }
 
-  /* ---------------------------- User: riwayat order --------------------------- */
+  /* ------------------------------- User: Pay ------------------------------- */
 
-  const userOrders = document.querySelector('table[data-table="user-orders"]');
-  if (userOrders) {
-    const dt = new DataTable(userOrders, baseOptions(userOrders, {
-      ajax: { url: '/api/orders', dataSrc: 'data' },
-      lengthMenu: [10, 25, 50, 100, -1],
-      order: [[2, 'desc']],
-      language: { ...LANG, searchPlaceholder: 'Search code or paste a link…', emptyTable: 'No orders yet. Click + Order to get started.' },
-      columns: [
-        { data: null, orderable: false, searchable: false, className: 'no-col', render: () => '' },
-        // Member hanya melihat code; link disembunyikan (tidak dikirim server)
-        { data: 'code', defaultContent: '', render: displayOnly((c) => (c ? `<span class="code-text">${esc(c)}</span>` : '<span class="muted">—</span>'), (c) => c || '') },
-        { data: 'createdAt', render: (d, type) => (type === 'display' || type === 'filter' ? fmtDateTime(d) : new Date(d).getTime()) },
-        {
-          data: 'closedAt', defaultContent: null,
-          render: (d, type) => (type === 'display' ? (d ? fmtDateTime(d) : '<span class="muted">–</span>') : type === 'filter' ? (d ? fmtDateTime(d) : '') : d ? new Date(d).getTime() : 0),
-        },
-        {
-          data: 'status',
-          render: (s, type, o) => (type === 'display' ? (o.report && s !== 'completed' ? `<div class="cell-stack">${html.badge(s)}<br>${html.reportChip(o)}</div>` : html.badge(s)) : type === 'filter' ? STATUS_LABEL[s] : s),
-        },
-        {
-          data: 'paymentStatus', defaultContent: 'unpaid',
-          render: (p, type) => (type === 'display' ? html.payBadge(p) : type === 'filter' ? PAYMENT_LABEL[p] || PAYMENT_LABEL.unpaid : p),
-        },
-        { data: 'clicks', render: displayOnly((c, o) => html.progress(o)) },
-        {
-          data: null, orderable: false, searchable: false, className: 'actions dt-right',
-          // Selalu tampil; aktif hanya untuk order Selesai (lainnya pudar + penjelasan saat diklik)
-          render: (d, t, o) => (o.status === 'completed'
-            ? `<button type="button" class="btn btn-sm btn-report" data-report="${esc(o.id)}">⚠ Report short</button>`
-            : `<button type="button" class="btn btn-sm btn-report is-off" data-report="${esc(o.id)}" aria-disabled="true" title="Can be reported once the order is Completed">⚠ Report short</button>`),
-        },
-      ],
-    }));
-
-    searchByCode(dt);
-
-    // Lapor kurang: order Selesai dibuka lagi (Diproses) untuk diproses ulang
-    userOrders.addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-report]');
-      if (!btn) return;
-      const o = dt.row(`#row-${btn.dataset.report}`).data();
-      if (!o) return;
-      const target = o.target || 10;
-      if (o.status !== 'completed') {
-        const why = {
-          pending: 'the order is still Pending',
-          processing: `the order is still Processing (${Math.min(o.clicks, target)}/${target})`,
-          cancelled: 'the order was Cancelled',
-        }[o.status] || 'the order is not Completed';
-        toast(`Report short is available once the order is Completed (${target}/${target}). Right now ${why}.`, 'error');
-        return;
-      }
-      const v = await confirmUI({
-        title: 'Report shortfall?',
-        message: 'The order will be reopened as Processing so the admin can redo the missing part.',
-        details: [['Code', o.code || '—'], ['Current progress', `${Math.min(o.clicks, target)}/${target}`]],
-        tone: 'danger',
-        icon: '⚠',
-        okText: 'Send report',
-        fields: [
-          { name: 'short', label: 'How many short?', type: 'number', min: 1, max: target, value: target, required: true, inputmode: 'numeric', hint: `Enter 1–${target}. Progress becomes ${target} − shortfall.` },
-          { name: 'note', label: 'Note (optional)', type: 'textarea', maxlength: 300, placeholder: 'Example: only 7 of 10 rewards arrived' },
-        ],
-      });
-      if (!v) return;
-      btn.disabled = true;
-      try {
-        const res = await api('POST', `/orders/${o.id}/report`, { short: v.short, note: v.note });
-        toast(res.message);
-        patchRow(dt, res.order, { bump: true });
-        dt.draw(false);
-      } catch (err) { toast(err.message, 'error'); btn.disabled = false; reload(); }
-    });
-
-    // Nomor urut 1..n mengikuti urutan, pencarian & halaman yang tampil
-    dt.on('draw', () => {
-      const start = dt.page.info().start;
-      dt.column(0, { search: 'applied', order: 'applied', page: 'current' }).nodes().each((cell, i) => { cell.textContent = start + i + 1; });
-    });
-
-    const reload = debounce(() => dt.ajax.reload(null, false), 250);
-
-    /* ---- Tombol Pay: tagihan = jumlah order belum dibayar x harga per order ---- */
+  // Tombol Pay + dialognya (partials/pay-dialog.ejs): tagihan = jumlah harga semua order belum dibayar.
+  // reload = muat ulang tabel halaman itu; onPay(p) dipanggil tiap tagihan terbaca. Mengembalikan fungsi muat ulang tagihan.
+  function setupPay(reload, onPay) {
     const payBtn = document.querySelector('[data-pay-open]');
     const payDialog = document.getElementById('pay-dialog');
     const q = (sel) => payDialog?.querySelector(sel);
@@ -1286,15 +1272,15 @@
     function renderPay(p) {
       const prev = lastPay;
       lastPay = p;
-      const qr = p.qris || null;
+      const qr = p.qris || p.usdt || null; // pembayaran otomatis yang sedang menunggu
       const amount = document.querySelector('[data-pay-amount]');
       const cur = p.currency || 'IDR';
       const m = (n, c = cur) => money(n, c);
-      if (amount) amount.textContent = qr ? '· awaiting QRIS' : p.count ? `· ${m(p.amount ?? p.total)}` : '';
+      if (amount) amount.textContent = qr ? (p.qris ? '· awaiting QRIS' : '· awaiting payment') : p.count ? `· ${m(p.amount ?? p.total)}` : '';
       payBtn?.classList.toggle('has-bill', p.count > 0 || Boolean(qr));
 
-      // QR sebelumnya baru saja lunas
-      if (prev?.qris && !qr && p.latest?.status === 'approved') toast(`✅ Payment of ${m(p.latest.amount, p.latest.currency)} received. Orders are Paid.`);
+      // Pembayaran sebelumnya baru saja lunas
+      if ((prev?.qris || prev?.usdt) && !qr && p.latest?.status === 'approved') toast(`Payment of ${m(p.latest.amount, p.latest.currency)} received. Orders are Paid.`);
       if (!payDialog) return;
 
       // Ringkasan: saat ada QR aktif, tampilkan isi QR tersebut
@@ -1318,7 +1304,7 @@
       }
       q('[data-pay-total]').textContent = m(src.total, src.cur);
       q('[data-pay-formula]').textContent = qr
-        ? `${times(qr.count, qr.price, qr.currency)}${feeText} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this QR is done` : ''}`
+        ? `${times(qr.count, qr.price, qr.currency)}${feeText} = ${m(qr.amount, qr.currency)}${p.count ? ` · ${p.count} new order(s) can be paid after this ${p.qris ? 'QR' : 'payment'} is done` : ''}`
         : p.count ? `${times(p.count, p.price, cur)}${feeText} = ${m(src.total)}${later}` : 'No bills. All orders are paid.';
       const codes = q('[data-pay-codes]');
       const list = qr ? qr.codes.map((c) => ({ code: c })) : p.orders;
@@ -1349,18 +1335,20 @@
       let msg = '';
       let cls = '';
       if (p.pending?.proofs) {
-        msg = `⏳ Payment proof of <b>${m(p.pending.amount, p.pending.currency)}</b> for ${p.pending.orders} order(s) is being verified by the admin.`;
+        msg = `Payment proof of <b>${m(p.pending.amount, p.pending.currency)}</b> for ${p.pending.orders} order(s) is being verified by the admin.`;
         cls = 'info';
       } else if (qr) {
         msg = '';
       } else if (p.latest?.status === 'rejected') {
-        msg = `❌ Your last payment proof (${m(p.latest.amount, p.latest.currency)}) was <b>rejected</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Please submit a correct proof.`;
+        msg = `Your last payment proof (${m(p.latest.amount, p.latest.currency)}) was <b>rejected</b>${p.latest.note ? `: ${esc(p.latest.note)}` : '.'} Please submit a correct proof.`;
         cls = 'error';
       } else if (p.latest?.status === 'expired' && p.count) {
-        msg = '⌛ The previous QR has expired. Create a new QR to pay.';
+        msg = p.latest.gateway === 'binance'
+          ? 'The previous payment request has expired. If you already sent the USDT, start again with the button below: it is still detected.'
+          : 'The previous QR has expired. Create a new QR to pay.';
         cls = 'error';
       } else if (p.latest?.status === 'approved' && !p.count) {
-        msg = `✅ Your last payment of ${m(p.latest.amount, p.latest.currency)} has been ${p.latest.gateway === 'duitku' ? 'received' : 'confirmed'}.`;
+        msg = `Your last payment of ${m(p.latest.amount, p.latest.currency)} has been ${['duitku', 'binance'].includes(p.latest.gateway) ? 'received' : 'confirmed'}.`;
         cls = 'ok';
       }
       st.hidden = !msg;
@@ -1374,6 +1362,8 @@
       if (amount && !p.count && !qr && p.pending?.proofs) amount.textContent = '· verifying';
 
       renderQris(p);
+      renderUsdt(p);
+      onPay?.(p);
     }
 
     /* ---- QRIS (Duitku) ---- */
@@ -1464,6 +1454,69 @@
       } catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
     });
 
+    /* ---- USDT otomatis (Binance) ---- */
+    const usdtWrap = q('[data-usdt-wrap]');
+    const usdtCreate = q('[data-usdt-create]');
+    let usdtTimer = null;
+    let usdtPoll = null;
+    function stopUsdtWatch() {
+      clearInterval(usdtTimer); usdtTimer = null;
+      clearInterval(usdtPoll); usdtPoll = null;
+    }
+    function tickUsdt() {
+      const u = lastPay?.usdt;
+      if (!u) return;
+      const left = Math.max(0, Math.floor((new Date(u.expiresAt).getTime() - Date.now()) / 1000));
+      const el = q('[data-usdt-timer]');
+      el.textContent = left ? `Valid for ${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}` : 'Time is up';
+      el.classList.toggle('is-expired', !left);
+      q('[data-usdt-waiting]').hidden = !left;
+      usdtCreate.hidden = left > 0;
+    }
+    function renderUsdt(p) {
+      if (!usdtWrap) return;
+      const u = p.usdt;
+      const auto = p.gateway === 'binance';
+      q('[data-usdt-start]').hidden = Boolean(u) || !p.count || !auto;
+      q('[data-usdt-box]').hidden = !u;
+      usdtCreate.hidden = Boolean(u) || !p.count || !auto;
+      usdtCreate.textContent = u ? 'Start again' : `Pay ${money(p.amount ?? p.total, p.currency)} with Binance`;
+      // Bukti bayar: cadangan untuk USDT yang tidak terdeteksi, atau cara bayar tagihan Rupiah (tanpa QRIS)
+      const other = !u && p.count > 0 && p.gateway === 'manual';
+      q('[data-pay-form-wrap]').hidden = !u && !other;
+      q('[data-proof-submit]').hidden = false;
+      q('[data-pay-other]').hidden = !other;
+      if (other) q('[data-usdt-proof]').open = true;
+      if (u) q('[data-usdt-amount]').textContent = u.payAmount;
+      if (u && payDialog.open) {
+        usdtTimer ||= setInterval(tickUsdt, 1000);
+        usdtPoll ||= setInterval(() => { if (!document.hidden) loadPay(); }, 5000);
+        tickUsdt();
+      } else stopUsdtWatch();
+    }
+    usdtCreate?.addEventListener('click', async () => {
+      usdtCreate.disabled = true;
+      try {
+        toast((await api('POST', '/payments/usdt', {})).message);
+        reload();
+      } catch (err) { toast(err.message, 'error'); } finally {
+        await loadPay();
+        usdtCreate.disabled = false;
+      }
+    });
+    q('[data-usdt-cancel]')?.addEventListener('click', async (e) => {
+      const u = lastPay?.usdt;
+      if (!u) return;
+      if (!(await confirmUI({ title: 'Cancel this payment?', message: 'Do not cancel if you have already sent the USDT. The orders go back to Unpaid.', details: [['Amount', `${u.payAmount} USDT`], ['Orders', `${u.count} order(s)`]], tone: 'danger', okText: 'Cancel payment', cancelText: 'Back' }))) return;
+      e.target.disabled = true;
+      try {
+        toast((await api('POST', `/payments/usdt/${u.id}/cancel`, {})).message);
+        await loadPay();
+        reload();
+      } catch (err) { toast(err.message, 'error'); } finally { e.target.disabled = false; }
+    });
+    payDialog?.addEventListener('close', stopUsdtWatch);
+
     const loadPay = () => api('GET', '/api/payment').then(renderPay).catch((err) => toast(err.message, 'error'));
     const refreshPay = debounce(loadPay, 300);
 
@@ -1553,6 +1606,96 @@
       });
     }
 
+    return refreshPay;
+  }
+
+  /* ---------------------------- User: riwayat order --------------------------- */
+
+  const userOrders = document.querySelector('table[data-table="user-orders"]');
+  if (userOrders) {
+    const dt = new DataTable(userOrders, baseOptions(userOrders, {
+      ajax: { url: '/api/orders', dataSrc: 'data' },
+      lengthMenu: [10, 25, 50, 100, -1],
+      order: [[2, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Search code or paste a link…', emptyTable: 'No orders yet. Click + Order to get started.' },
+      columns: [
+        { data: null, orderable: false, searchable: false, className: 'no-col', render: () => '' },
+        // Member hanya melihat code; link disembunyikan (tidak dikirim server)
+        { data: 'code', defaultContent: '', render: displayOnly((c) => (c ? `<span class="code-text">${esc(c)}</span>` : '<span class="muted">—</span>'), (c) => c || '') },
+        { data: 'createdAt', render: (d, type) => (type === 'display' || type === 'filter' ? fmtDateTime(d) : new Date(d).getTime()) },
+        {
+          data: 'closedAt', defaultContent: null,
+          render: (d, type) => (type === 'display' ? (d ? fmtDateTime(d) : '<span class="muted">–</span>') : type === 'filter' ? (d ? fmtDateTime(d) : '') : d ? new Date(d).getTime() : 0),
+        },
+        {
+          data: 'status',
+          render: (s, type, o) => (type === 'display' ? (o.report && s !== 'completed' ? `<div class="cell-stack">${html.badge(s)}<br>${html.reportChip(o)}</div>` : html.badge(s)) : type === 'filter' ? STATUS_LABEL[s] : s),
+        },
+        {
+          data: 'paymentStatus', defaultContent: 'unpaid',
+          render: (p, type) => (type === 'display' ? html.payBadge(p) : type === 'filter' ? PAYMENT_LABEL[p] || PAYMENT_LABEL.unpaid : p),
+        },
+        { data: 'clicks', render: displayOnly((c, o) => html.progress(o)) },
+        {
+          data: null, orderable: false, searchable: false, className: 'actions dt-right',
+          // Selalu tampil; aktif hanya untuk order Selesai (lainnya pudar + penjelasan saat diklik)
+          render: (d, t, o) => (o.status === 'completed'
+            ? `<button type="button" class="btn btn-sm btn-report" data-report="${esc(o.id)}">${icon('alert')}Report short</button>`
+            : `<button type="button" class="btn btn-sm btn-report is-off" data-report="${esc(o.id)}" aria-disabled="true" title="Can be reported once the order is Completed">${icon('alert')}Report short</button>`),
+        },
+      ],
+    }));
+
+    searchByCode(dt);
+
+    // Lapor kurang: order Selesai dibuka lagi (Diproses) untuk diproses ulang
+    userOrders.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-report]');
+      if (!btn) return;
+      const o = dt.row(`#row-${btn.dataset.report}`).data();
+      if (!o) return;
+      const target = o.target || 10;
+      if (o.status !== 'completed') {
+        const why = {
+          pending: 'the order is still Pending',
+          processing: `the order is still Processing (${Math.min(o.clicks, target)}/${target})`,
+          cancelled: 'the order was Cancelled',
+        }[o.status] || 'the order is not Completed';
+        toast(`Report short is available once the order is Completed (${target}/${target}). Right now ${why}.`, 'error');
+        return;
+      }
+      const v = await confirmUI({
+        title: 'Report shortfall?',
+        message: 'The order will be reopened as Processing so the admin can redo the missing part.',
+        details: [['Code', o.code || '—'], ['Current progress', `${Math.min(o.clicks, target)}/${target}`]],
+        tone: 'danger',
+        icon: '!',
+        okText: 'Send report',
+        fields: [
+          { name: 'short', label: 'How many short?', type: 'number', min: 1, max: target, value: target, required: true, inputmode: 'numeric', hint: `Enter 1–${target}. Progress becomes ${target} − shortfall.` },
+          { name: 'note', label: 'Note (optional)', type: 'textarea', maxlength: 300, placeholder: 'Example: only 7 of 10 rewards arrived' },
+        ],
+      });
+      if (!v) return;
+      btn.disabled = true;
+      try {
+        const res = await api('POST', `/orders/${o.id}/report`, { short: v.short, note: v.note });
+        toast(res.message);
+        patchRow(dt, res.order, { bump: true });
+        dt.draw(false);
+      } catch (err) { toast(err.message, 'error'); btn.disabled = false; reload(); }
+    });
+
+    // Nomor urut 1..n mengikuti urutan, pencarian & halaman yang tampil
+    dt.on('draw', () => {
+      const start = dt.page.info().start;
+      dt.column(0, { search: 'applied', order: 'applied', page: 'current' }).nodes().each((cell, i) => { cell.textContent = start + i + 1; });
+    });
+
+    const reload = debounce(() => dt.ajax.reload(null, false), 250);
+
+    const refreshPay = setupPay(reload);
+
     live.on((channel, d) => {
       if (channel === 'resync') { reload(); return refreshPay(); }
       if (channel !== 'order' || d.type === 'dispatch') return; // info pengiriman ke server khusus admin
@@ -1560,5 +1703,249 @@
       if (d.type === 'updated' && d.order && patchRow(dt, d.order, { bump: true })) dt.draw(false);
       else reload();
     });
+  }
+
+  /* -------------------------- User: riwayat pembayaran ------------------------- */
+
+  const userPayments = document.querySelector('table[data-table="user-payments"]');
+  if (userPayments) {
+    const dt = new DataTable(userPayments, baseOptions(userPayments, {
+      ajax: { url: '/api/payments', dataSrc: 'data' },
+      lengthMenu: [10, 25, 50, 100, -1],
+      order: [[0, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Search code or reference…', emptyTable: 'No payments yet.' },
+      columns: [
+        { data: 'createdAt', render: (d, type) => (type === 'display' || type === 'filter' ? fmtDateTime(d) : new Date(d).getTime()) },
+        { data: 'channel', render: displayOnly((c, p) => payMethod(p), (c, p) => `${CHANNEL[c][0]} ${p.method} ${p.reference}`) },
+        { data: 'count', render: (c, type, p) => (type === 'display' ? payOrders(p) : type === 'filter' ? (p.codes || []).join(' ') : c) },
+        { data: 'amount', render: displayOnly((v, p) => payTotal(p)) },
+        { data: 'status', render: displayOnly((s, p) => payStatus(p)) },
+      ],
+    }));
+    const reload = debounce(() => dt.ajax.reload(null, false), 250);
+    const refreshPay = setupPay(reload);
+    live.on((channel) => {
+      if (channel !== 'order' && channel !== 'resync') return;
+      reload();
+      refreshPay();
+    });
+  }
+
+  /* ----------------------------- User: order candy ---------------------------- */
+
+  const candySent = (o) => {
+    const pct = Math.min(100, Math.round((o.sent / o.amount) * 100));
+    return `<span class="progress ${o.sent >= o.amount ? 'done' : ''}" title="Candy sent"><span class="progress-text">${count(o.sent)} / ${count(o.amount)}</span><span class="progress-bar"><span style="width:${pct}%"></span></span></span>`;
+  };
+
+  // Order batal yang belum dibayar tidak ikut ditagih
+  const candyPay = (o) => (o.status === 'cancelled' && o.paymentStatus === 'unpaid' ? '<span class="muted">Not billed</span>' : html.payBadge(o.paymentStatus));
+
+  const userCandy = document.querySelector('table[data-table="user-candy"]');
+  if (userCandy) {
+    const dt = new DataTable(userCandy, baseOptions(userCandy, {
+      ajax: { url: '/api/candy-orders', dataSrc: 'data' },
+      lengthMenu: [10, 25, 50, 100, -1],
+      order: [[0, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Search nickname…', emptyTable: 'No candy orders yet.' },
+      columns: [
+        { data: 'createdAt', render: (v, type) => (type === 'display' || type === 'filter' ? fmtDateTime(v) : new Date(v).getTime()) },
+        { data: 'recipient', render: displayOnly((v) => `<strong>${esc(v)}</strong>`) },
+        { data: 'candy', render: displayOnly(esc) },
+        { data: 'sent', render: displayOnly((v, o) => candySent(o)) },
+        { data: 'price', render: displayOnly((v, o) => `<span class="money">${money(v, o.currency)}</span>`) },
+        {
+          data: 'status',
+          render: (s, type, o) => (type === 'display' ? (o.note ? html.stack(html.badge(s), esc(o.note)) : html.badge(s)) : type === 'filter' ? STATUS_LABEL[s] : s),
+        },
+        { data: 'paymentStatus', render: (p, type, o) => (type === 'display' ? candyPay(o) : type === 'filter' ? PAYMENT_LABEL[p] : p) },
+      ],
+    }));
+    const reload = debounce(() => dt.ajax.reload(null, false), 250);
+
+    // Pratinjau total; hitungannya sama dengan candyTotal() di src/utils/money.js (dibulatkan ke atas)
+    const form = document.querySelector('[data-candy-order]');
+    let bill = null;
+    const preview = () => {
+      if (!form) return;
+      const cur = form.dataset.currency;
+      const unit = Number((form.elements.itemId.selectedOptions[0] || form.elements.itemId.options[0]).dataset.price);
+      const amount = Number(form.elements.amount.value);
+      const valid = Number.isInteger(amount) && amount >= 1 && amount <= Number(form.elements.amount.max);
+      const f = 10 ** CURRENCY[cur].decimals;
+      const total = valid ? Math.ceil(Number(((amount * unit * f) / 1000).toFixed(6))) / f : 0;
+      form.querySelector('[data-candy-total]').textContent = valid ? money(total, cur) : '–';
+      form.querySelector('[data-candy-unit]').textContent = `${money(unit, cur)} per 1,000`;
+      const over = Boolean(bill && valid && Math.round((bill.used + total) * f) > Math.round(bill.limit * f));
+      const lim = form.querySelector('[data-candy-limit]');
+      if (lim && bill) {
+        lim.querySelector('[data-candy-limit-used]').textContent = money(bill.used, bill.currency);
+        lim.classList.toggle('is-full', over);
+        lim.querySelector('[data-candy-limit-over]').hidden = !over;
+      }
+    };
+    form?.addEventListener('input', preview);
+
+    // Jenis candy yang stoknya kurang dimatikan; jika semuanya kurang, isian & tombol kirim ikut mati
+    const syncStock = (inStock) => {
+      const { itemId, amount } = form.elements;
+      const options = [...itemId.options];
+      options.forEach((opt) => {
+        opt.dataset.name ||= opt.text;
+        opt.disabled = inStock?.[opt.value] === false;
+        opt.text = opt.disabled ? `${opt.dataset.name} (out of stock)` : opt.dataset.name;
+      });
+      const none = options.every((opt) => opt.disabled);
+      if (itemId.selectedOptions[0]?.disabled && !none) itemId.value = options.find((opt) => !opt.disabled).value;
+      const closeAt = Date.parse(document.querySelector('[data-order-close]')?.dataset.orderClose);
+      itemId.disabled = none;
+      amount.disabled = none;
+      form.querySelector('[data-candy-submit]').disabled = none || Date.now() >= closeAt;
+      form.querySelector('[data-candy-stock]').hidden = !none;
+      preview();
+    };
+    const loadStock = () => api('GET', '/api/candy-stock').then((r) => syncStock(r.inStock)).catch(() => {}); // server tetap memeriksa saat order dikirim
+    if (form) {
+      loadStock();
+      document.querySelector('[data-open="candy-dialog"]')?.addEventListener('click', loadStock);
+      setInterval(() => { if (form.closest('dialog').open && !document.hidden) loadStock(); }, 30000);
+    }
+    // Cegah order dobel karena klik ganda
+    form?.addEventListener('submit', (e) => {
+      if (form.dataset.sent) return e.preventDefault();
+      form.dataset.sent = '1';
+    });
+    window.addEventListener('pageshow', () => { if (form) delete form.dataset.sent; });
+    preview();
+
+    const refreshPay = setupPay(reload, (p) => { bill = p.limit; preview(); });
+    live.on((channel) => {
+      if (channel !== 'order' && channel !== 'resync') return;
+      reload();
+      refreshPay();
+    });
+  }
+
+  /* ----------------------------- Admin: order candy --------------------------- */
+
+  const adminCandy = document.querySelector('table[data-table="admin-candy"]');
+  if (adminCandy) {
+    const filter = document.querySelector('[data-candy-filter]');
+    const todo = document.querySelector('[data-candy-todo]');
+    const STATE = {
+      waiting: ['Awaiting approval', 'badge-warn'],
+      queued: ['Queued', 'badge-processing'],
+      sending: ['Sending…', 'badge-processing'],
+      review: ['Needs review', 'badge-danger'],
+    };
+    const loadRows = serverAjax('/admin/popularity/api/orders', () => ({ status: filter.value }));
+    const dt = new DataTable(adminCandy, baseOptions(adminCandy, {
+      serverSide: true,
+      searchDelay: 350,
+      lengthMenu: [10, 25, 50, 100],
+      order: [[0, 'desc']],
+      language: { ...LANG, searchPlaceholder: 'Search nickname, name, or username…', emptyTable: 'No candy orders here.' },
+      ajax: (data, callback) => loadRows(data, (res) => {
+        if (res.counts) {
+          const { waiting, review } = res.counts;
+          todo.textContent = [waiting && `${waiting} to send`, review && `${review} need review`].filter(Boolean).join(' · ');
+        }
+        callback(res);
+      }),
+      columns: [
+        { data: 'createdAt', name: 'createdAt', render: (v) => html.stack(fmtDate(v), fmtTime(v)) },
+        { data: 'user', orderable: false, render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(deleted)</span>') },
+        { data: 'recipient', orderable: false, render: (v, t, o) => html.stack(`<strong>${esc(v)}</strong>`, esc(o.candy)) },
+        { data: 'sent', orderable: false, render: (v, t, o) => candySent(o) },
+        { data: 'price', orderable: false, render: (v, t, o) => html.stack(`<span class="money">${money(v, o.currency)}</span>`, candyPay(o)) },
+        {
+          data: 'state', orderable: false,
+          render: (s, t, o) => {
+            // waiting + error = percobaan terakhir ditolak server, tidak ada yang terkirim
+            const [label, cls] = s === 'waiting' && o.error ? ['Not sent', 'badge-danger'] : STATE[s] || [];
+            const badge = label ? `<span class="badge ${cls}">${label}</span>` : html.badge(o.status);
+            const text = o.error || o.note;
+            return `<div class="cell-stack">${badge}${text ? `<div class="small candy-note">${esc(text)}</div>` : ''}</div>`;
+          },
+        },
+        {
+          data: null, orderable: false, className: 'actions dt-right',
+          render: (v, t, o) => {
+            const no = `<button type="button" class="btn btn-sm btn-ghost" data-candy-act="reject" data-id="${esc(o.id)}">Reject</button>`;
+            if (o.state === 'waiting') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="approve" data-id="${esc(o.id)}">Send</button> ${no}`;
+            if (o.state === 'queued') return o.sent ? '' : no;
+            if (o.state === 'review') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="resolve" data-id="${esc(o.id)}">Resolve</button>`;
+            return '';
+          },
+        },
+      ],
+    }));
+    const reload = debounce(() => {
+      dt.ajax.reload(null, false);
+      document.dispatchEvent(new Event('candy-orders')); // riwayat kirim (popularity.js)
+    }, 250);
+    filter.addEventListener('change', () => dt.ajax.reload());
+
+    const dialog = document.getElementById('candy-resolve');
+    const rf = dialog.querySelector('form');
+    const errorBox = dialog.querySelector('[data-resolve-error]');
+    const openResolve = (o) => {
+      rf.dataset.id = o.id;
+      rf.elements.arrived.max = o.amount;
+      rf.elements.arrived.value = o.sent;
+      dialog.querySelector('[data-resolve-order]').textContent = `${count(o.amount)} ${o.candy} to ${o.recipient}`;
+      dialog.querySelector('[data-resolve-reason]').textContent = o.error;
+      dialog.querySelector('[data-resolve-bill]').textContent = o.paymentStatus === 'unpaid'
+        ? 'If you finish with less than the ordered amount, the bill is lowered to what arrived. With 0 the order is cancelled.'
+        : 'This order is already paid or is in a payment, so its price will not change. Refund the difference yourself if needed.';
+      errorBox.hidden = true;
+      dialog.showModal();
+    };
+    rf.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.submitter;
+      if (btn) btn.disabled = true;
+      errorBox.hidden = true;
+      try {
+        const res = await api('POST', `/admin/popularity/orders/${rf.dataset.id}/resolve`, { arrived: rf.elements.arrived.value, action: btn?.value || 'finish' });
+        toast(res.message);
+        dialog.close();
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.hidden = false;
+      } finally {
+        if (btn) btn.disabled = false;
+        reload();
+      }
+    });
+
+    adminCandy.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-candy-act]');
+      const o = btn && dt.row(`#row-${btn.dataset.id}`).data();
+      if (!o) return;
+      const act = btn.dataset.candyAct;
+      if (act === 'resolve') return openResolve(o);
+      const details = [
+        ['User', o.user ? `${o.user.name} (@${o.user.username})` : '(deleted)'],
+        ['Recipient', o.recipient],
+        ['Candy', `${count(o.amount)} ${o.candy}`],
+        ['Bill', `${money(o.price, o.currency)} · ${PAYMENT_LABEL[o.paymentStatus]}`],
+      ];
+      let body;
+      if (act === 'approve') {
+        if (!(await confirmUI({ title: 'Send this order?', message: 'The candy is sent to this player and cannot be taken back.', details, okText: 'Send' }))) return;
+      } else {
+        const note = await confirmUI({ title: 'Reject this order?', message: 'Nothing is sent and the order is cancelled.', details, tone: 'danger', okText: 'Reject', input: { label: 'Reason (optional, visible to the user)', maxlength: 300 } });
+        if (note === null) return;
+        body = { note };
+      }
+      btn.disabled = true;
+      try {
+        toast((await api('POST', `/admin/popularity/orders/${o.id}/${act}`, body)).message);
+      } catch (err) { toast(err.message, 'error'); }
+      reload();
+    });
+
+    live.on((channel) => { if (['order', 'payment', 'user', 'resync'].includes(channel)) reload(); });
   }
 })();

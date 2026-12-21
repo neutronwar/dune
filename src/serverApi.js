@@ -1,12 +1,18 @@
-// Klien untuk server API eksternal di menu Server.
+// Klien untuk server API di menu Settings.
 // Semua request dikirim dari server aplikasi (bukan browser), jadi API key tidak pernah sampai ke browser.
 //   GET <apiUrl>/api/status
 //   GET <apiUrl>/api/remaining[?list=0][&tag=Farm]
 //   GET <apiUrl>/api/jobs
 //   GET <apiUrl>/api/jobs/:id
+//   GET <apiUrl>/api/candy/totals  -> total candy semua akun yang terhubung (menu Popularity)
+//   POST <apiUrl>/api/candy  {name, amount, itemId, leaveCurrent?, leaveAfter?}  -> kirim candy (menu Popularity)
 //   POST <apiUrl>/api/link  {"url": "<link order>", "count": <jumlah yang dibutuhkan>}  -> kirim order ke server
+const http = require('http');
+const https = require('https');
+
 const TIMEOUT_MS = Math.max(1000, parseInt(process.env.SERVER_API_TIMEOUT_MS, 10) || 10000);
 const MAX_BYTES = 5 * 1024 * 1024;
+const CANDY_TIMEOUT_MS = 60 * 60 * 1000; // pengiriman candy baru dijawab setelah selesai
 
 class ServerApiError extends Error {
   constructor(message, status = 502) {
@@ -37,6 +43,23 @@ function networkMessage(err) {
     DEPTH_ZERO_SELF_SIGNED_CERT: 'The server\'s HTTPS certificate is self-signed.',
   };
   return known[code] || `Failed to contact the server: ${err.cause?.message || err.message}`;
+}
+
+// Isi balasan server; melempar ServerApiError jika status HTTP-nya error
+function parseReply(path, status, text) {
+  let data = text;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    /* bukan JSON: kembalikan teks apa adanya */
+  }
+  if (status >= 400) {
+    const detail = bodyMessage(data).replace(/\.+$/, '');
+    if (status === 401 || status === 403) throw new ServerApiError(`API key rejected (HTTP ${status})${detail ? `: ${detail}` : ''}.`);
+    if (status === 404) throw new ServerApiError(`${path}: not found (HTTP 404)${detail ? `: ${detail}` : ''}.`);
+    throw new ServerApiError(`Server replied HTTP ${status}${detail ? `: ${detail}` : ''}.`);
+  }
+  return data;
 }
 
 /**
@@ -75,20 +98,53 @@ async function call(server, path, query = {}, { method = 'GET', body } = {}) {
   const text = await res.text();
   if (text.length > MAX_BYTES) throw new ServerApiError('Server response is too large.');
 
-  let data = text;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    /* bukan JSON: kembalikan teks apa adanya */
-  }
+  return { data: parseReply(path, res.status, text), latencyMs };
+}
 
-  if (!res.ok) {
-    const detail = bodyMessage(data);
-    if (res.status === 401 || res.status === 403) throw new ServerApiError(`API key rejected (HTTP ${res.status})${detail ? `: ${detail}` : ''}.`);
-    if (res.status === 404) throw new ServerApiError(`${path}: not found (HTTP 404)${detail ? `: ${detail}` : ''}.`);
-    throw new ServerApiError(`Server replied HTTP ${res.status}${detail ? `: ${detail}` : ''}.`);
-  }
-  return { data, latencyMs };
+/**
+ * Kirim candy: POST /api/candy. Memakai http(s) langsung karena fetch bawaan Node memutus setelah 5 menit tanpa balasan.
+ * Jika gagal, error.notSent = true berarti pasti belum ada yang terkirim (tidak tersambung, atau ditolak server).
+ */
+function candySend(server, payload) {
+  const path = '/api/candy';
+  const url = new URL(`${server.apiUrl}${path}`);
+  const secure = url.protocol === 'https:';
+  const body = JSON.stringify(payload);
+  return new Promise((resolve, reject) => {
+    let connected = false;
+    // temporary = pasti tidak terkirim dan hanya perlu ditunggu (server mati / sedang mengirim yang lain)
+    const fail = (message, notSent, temporary = false) => reject(Object.assign(new ServerApiError(message), { notSent, temporary }));
+    const lost = (err) => fail(connected ? 'The connection to the server was lost while sending.' : networkMessage(err), !connected, !connected);
+    const req = (secure ? https : http).request(url, {
+      method: 'POST',
+      agent: false, // koneksi baru, supaya "connected" bisa dipercaya
+      headers: { 'X-API-Key': server.apiKey, Accept: 'application/json', 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { if (text.length <= MAX_BYTES) text += c; });
+      res.on('error', lost);
+      res.on('end', () => {
+        const status = res.statusCode;
+        // 3xx/4xx = permintaan ditolak sebelum mengirim; 5xx bisa terjadi di tengah pengiriman
+        if (status >= 300 && status < 400) return fail(`Server redirected (HTTP ${status}): update the server URL.`, true);
+        try {
+          resolve(parseReply(path, status, text));
+        } catch (err) {
+          fail(err.message, status < 500 && status !== 408, status === 409);
+        }
+      });
+    });
+    req.on('socket', (socket) => {
+      socket.setKeepAlive(true, 30000);
+      socket.once(secure ? 'secureConnect' : 'connect', () => { connected = true; clearTimeout(connectTimer); });
+    });
+    req.on('error', lost);
+    const connectTimer = setTimeout(() => req.destroy(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), TIMEOUT_MS);
+    const timer = setTimeout(() => req.destroy(new Error('timeout')), CANDY_TIMEOUT_MS);
+    req.on('close', () => { clearTimeout(connectTimer); clearTimeout(timer); });
+    req.end(body);
+  });
 }
 
 const api = {
@@ -96,6 +152,7 @@ const api = {
   remaining: (server, { list, tag } = {}) => call(server, '/api/remaining', { list, tag }),
   jobs: (server) => call(server, '/api/jobs'),
   job: (server, id) => call(server, `/api/jobs/${encodeURIComponent(id)}`),
+  candyTotals: (server) => call(server, '/api/candy/totals'),
   link: (server, url, count) => call(server, '/api/link', {}, { method: 'POST', body: count > 0 ? { url, count } : { url } }),
 };
 
@@ -145,6 +202,22 @@ function inProgressCount(data) {
   return null;
 }
 
+/**
+ * Baca balasan GET /api/candy/totals:
+ *   {"ok": true, "connectedAccounts": 3, "totals": {"candyCane": 18, "winterGiftBox": 7}}
+ * Melempar ServerApiError jika "ok" false atau angkanya tidak ada (supaya tidak tampil sebagai 0).
+ */
+function parseCandyTotals(data) {
+  if (data && data.ok === false) throw new ServerApiError(bodyMessage(data) || 'Server could not read the candy totals.');
+  const out = {
+    candyCane: data?.totals?.candyCane,
+    winterGiftBox: data?.totals?.winterGiftBox,
+    connectedAccounts: data?.connectedAccounts,
+  };
+  if (!Object.values(out).every(Number.isFinite)) throw new ServerApiError('Unexpected response from /api/candy/totals.');
+  return out;
+}
+
 // ID job dari balasan POST /api/link (jika ada)
 function jobIdOf(data) {
   if (!data || typeof data !== 'object') return '';
@@ -177,4 +250,4 @@ function jobState(data) {
   return null;
 }
 
-module.exports = { ...api, call, remainingCount, inProgressCount, jobIdOf, jobState, ServerApiError, TIMEOUT_MS };
+module.exports = { ...api, call, candySend, parseCandyTotals, remainingCount, inProgressCount, jobIdOf, jobState, ServerApiError, TIMEOUT_MS };

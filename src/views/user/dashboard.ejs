@@ -2,21 +2,21 @@
 <% const closeIso = orderClose.at ? orderClose.at.toISOString() : ''; %>
 <section class="hero card" data-order-close="<%= closeIso %>">
   <div>
-    <h1>Hello, <%= currentUser.name.split(' ')[0] %> 👋</h1>
+    <h1>Hello, <%= currentUser.name.split(' ')[0] %></h1>
     <p class="muted">Click the Order button, paste your link, then submit. You can track your order status below.</p>
     <% if (orderClose.at) { %>
-    <p class="order-deadline" data-deadline-open <%= orderClose.closed ? 'hidden' : '' %>>⏰ Orders close on <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.</p>
-    <p class="order-deadline is-closed" data-deadline-closed <%= orderClose.closed ? '' : 'hidden' %>>⛔ Orders are closed since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. New orders can no longer be placed.</p>
+    <p class="order-deadline" data-deadline-open <%= orderClose.closed ? 'hidden' : '' %>><svg class="icon" aria-hidden="true"><use href="#i-clock"/></svg><span>Orders close on <b data-local-time="<%= closeIso %>"><%= closeIso %></b>.</span></p>
+    <p class="order-deadline is-closed" data-deadline-closed <%= orderClose.closed ? '' : 'hidden' %>><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg><span>Orders are closed since <b data-local-time="<%= closeIso %>"><%= closeIso %></b>. New orders can no longer be placed.</span></p>
     <% } %>
   </div>
-  <button type="button" class="btn btn-primary btn-lg" data-open="order-dialog" data-order-btn <%= orderClose.closed ? 'disabled' : '' %>>+ Order</button>
+  <button type="button" class="btn btn-primary btn-lg" data-open="order-dialog" data-order-btn <%= orderClose.closed ? 'disabled' : '' %>><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Order</button>
 </section>
 
 <dialog id="order-dialog" class="dialog" <%= orderError ? 'data-autoopen' : '' %>>
   <form method="post" action="/orders" class="form">
     <div class="dialog-head">
       <h2>New order</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <% if (orderError) { %><div class="alert alert-error"><%= orderError %></div><% } %>
     <% if (limit) { %>
@@ -38,115 +38,14 @@
   </form>
 </dialog>
 
-<dialog id="pay-dialog" class="dialog">
-  <div class="dialog-body">
-    <div class="dialog-head">
-      <h2>Payment</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
-    </div>
-    <div class="pay-summary" data-pay-summary>
-      <div class="pay-line"><span>Unpaid orders</span><strong data-pay-count>–</strong></div>
-      <div class="pay-line"><span>Price per order</span><strong data-pay-price><%= formatMoney(price, currency) %></strong></div>
-      <div class="pay-line"><span>Subtotal</span><strong data-pay-subtotal>–</strong></div>
-      <div class="pay-line pay-fee" data-pay-fee-line <%= pay.feePercent ? '' : 'hidden' %>>
-        <span><span data-pay-fee-label><%= pay.feeLabel %> (<%= pay.feePercent %>%)</span><small class="muted">Payment processing fee, charged on top of your bill</small></span>
-        <strong data-pay-fee>–</strong>
-      </div>
-      <div class="pay-total"><span>Total to pay</span><strong data-pay-total>–</strong></div>
-      <p class="pay-formula muted small" data-pay-formula></p>
-    </div>
-    <ul class="pay-codes" data-pay-codes hidden></ul>
-
-    <div class="pay-status" data-pay-status hidden></div>
-
-    <% if (pay.gateway === 'duitku') { %>
-    <div class="qris-wrap" data-qris-wrap>
-      <div class="qris-start" data-qris-start hidden>
-        <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
-        <p class="muted small">Click <b>Pay with QRIS</b>, then scan the QR with ShopeePay (or any other e-wallet / mobile banking app that supports QRIS). Orders become <b>Paid</b> automatically once payment succeeds, no proof upload needed.</p>
-        <% if (pay.feePercent) { %><p class="muted small">A <%= pay.feePercent %>% <%= pay.feeLabel.toLowerCase() %> is added to the QR amount.</p><% } %>
-      </div>
-      <div class="qris-box" data-qris-box hidden>
-        <div class="qris-brand"><span class="qris-chip">QRIS</span><strong><%= pay.methodLabel %></strong></div>
-        <img class="qris-img" data-qris-img alt="QRIS code to pay" hidden>
-        <a class="btn btn-sm btn-primary" data-qris-link target="_blank" rel="noopener" hidden>Open payment page</a>
-        <div class="qris-amount"><span>Pay exactly</span><strong data-qris-amount>–</strong></div>
-        <div class="qris-timer" data-qris-timer></div>
-        <div class="muted small" data-qris-meta></div>
-        <div class="qris-actions">
-          <a class="btn btn-sm btn-ghost" data-qris-download download="qris.png" hidden>⬇ Save QR</a>
-          <button type="button" class="btn btn-sm btn-ghost" data-qris-cancel>Cancel QR</button>
-        </div>
-        <p class="muted small qris-wait"><span class="dot-pulse"></span> Waiting for payment… this page updates automatically.</p>
-      </div>
-    </div>
-
-    <div class="form-actions">
-      <button type="button" class="btn btn-ghost" data-close>Close</button>
-      <button type="button" class="btn btn-primary" data-qris-create hidden>Pay with QRIS</button>
-    </div>
-    <% } else { %>
-    <div data-pay-form-wrap>
-      <% if (pay.binance) { const bn = pay.binance; %>
-      <div class="pay-account pay-binance">
-        <span class="pay-account-label">Pay with USDT via Binance</span>
-        <div class="pay-usdt">Send exactly <strong data-pay-usdt>– USDT</strong> <span class="muted small">(1 USDT = $1)</span></div>
-        <% if (bn.payId) { %>
-        <div class="pay-account-row">
-          <span class="pay-method">Binance Pay ID</span>
-          <strong class="pay-number"><%= bn.payId %></strong>
-          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
-        </div>
-        <% if (bn.name) { %><span class="pay-account-name">Name: <b><%= bn.name %></b></span><% } %>
-        <% } %>
-        <% if (bn.address) { %>
-        <div class="pay-account-row">
-          <span class="pay-method">USDT · <%= bn.network %></span>
-          <strong class="pay-number pay-address"><%= bn.address %></strong>
-          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
-        </div>
-        <span class="pay-account-name small">Send via the <b><%= bn.network %></b> network only. Wrong network = funds will not arrive.</span>
-        <% } %>
-        <% if (!bn.payId && !bn.address) { %>
-        <p class="pay-account-name">The Binance payment destination has not been set by the admin. Contact the admin before paying.</p>
-        <% } %>
-      </div>
-      <% } else { %>
-      <div class="pay-account">
-        <span class="pay-account-label">Pay only to</span>
-        <div class="pay-account-row">
-          <span class="pay-method" data-pay-method><%= pay.method %></span>
-          <strong class="pay-number" data-pay-number><%= pay.account || '-' %></strong>
-          <button type="button" class="btn btn-sm btn-ghost" data-copy-number>Copy</button>
-        </div>
-        <span class="pay-account-name">Name: <b data-pay-name><%= pay.name || '-' %></b></span>
-      </div>
-      <% } %>
-
-      <form method="post" action="/payments" enctype="multipart/form-data" class="proof-form" id="proof-form" data-proof-form>
-        <label class="proof-drop" data-proof-drop>
-          <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required data-proof-input>
-          <img alt="Payment proof preview" data-proof-preview hidden>
-          <span class="proof-drop-text" data-proof-text><strong>📎 Upload payment proof</strong><br><span class="muted small"><%= pay.binance ? 'Screenshot of the Binance transaction details (amount, date, transaction ID/TxID)' : 'Screenshot/photo of the transfer' %> · JPG, PNG, or WEBP · max. <%= pay.proofMaxMb %> MB</span></span>
-        </label>
-        <p class="muted small pay-note"><%= pay.binance ? `Send USDT matching the total to pay${pay.feePercent ? ` (bill + ${pay.feePercent}% ${pay.feeLabel.toLowerCase()})` : ''}; network fees are paid by the sender. Then upload the proof.` : `Transfer the total to pay${pay.feePercent ? ` (bill + ${pay.feePercent}% ${pay.feeLabel.toLowerCase()})` : ''}, then submit the proof.` %> The admin will verify it and the order status changes to <b>Paid</b>.</p>
-      </form>
-    </div>
-
-    <div class="form-actions">
-      <button type="button" class="btn btn-ghost" data-close>Close</button>
-      <button type="submit" class="btn btn-primary" form="proof-form" data-proof-submit>Submit payment proof</button>
-    </div>
-    <% } %>
-  </div>
-</dialog>
+<%- include('../partials/pay-dialog') %>
 
 <section class="card table-card">
   <div class="card-head">
     <h2>Order history</h2>
     <div class="card-head-actions">
       <span class="live" data-live>Live</span>
-      <button type="button" class="btn btn-sm btn-pay" data-pay-open>💳 Pay <span class="pay-amount" data-pay-amount></span></button>
+      <button type="button" class="btn btn-sm btn-pay" data-pay-open><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg>Pay <span class="pay-amount" data-pay-amount></span></button>
     </div>
   </div>
   <table class="table" data-table="user-orders">

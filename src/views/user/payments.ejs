@@ -1,0 +1,23 @@
+<%- include('../partials/user-start') %>
+<div class="page-head">
+  <div>
+    <h1>Payments</h1>
+    <p class="muted">Every payment you made for Invite Link and Popularity orders.</p>
+  </div>
+</div>
+
+<%- include('../partials/pay-dialog') %>
+
+<section class="card table-card">
+  <div class="card-head">
+    <h2>Payment history</h2>
+    <div class="card-head-actions">
+      <span class="live" data-live>Live</span>
+      <button type="button" class="btn btn-sm btn-pay" data-pay-open><svg class="icon" aria-hidden="true"><use href="#i-card"/></svg>Pay <span class="pay-amount" data-pay-amount></span></button>
+    </div>
+  </div>
+  <table class="table" data-table="user-payments">
+    <thead><tr><th>Date</th><th>Method</th><th>Orders</th><th>Amount</th><th>Status</th></tr></thead>
+  </table>
+</section>
+<%- include('../partials/user-end') %>

@@ -1,20 +1,32 @@
 <%- include('../partials/head') %>
-<div class="auth-wrap">
-  <div class="card auth-card">
-    <div class="brand brand-lg">Dune<span>Event</span></div>
-    <h1>Sign in</h1>
-    <p class="muted">Sign in to manage and join events.</p>
-    <%- include('../partials/flash') %>
-    <form method="post" action="/login" class="form">
-      <label>Username
-        <input type="text" name="username" value="<%= values.username || '' %>" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" data-username autofocus>
-      </label>
-      <label>Password
-        <input type="password" name="password" required autocomplete="current-password">
-      </label>
-      <button class="btn btn-primary btn-block">Sign in</button>
-    </form>
-    <p class="muted center">No account yet? Accounts are created by the admin.</p>
-  </div>
+<div class="login">
+  <aside class="login-art" aria-hidden="true">
+    <svg viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice">
+      <g class="art-faint">
+        <path d="M190 560 60 640M190 560 120 720M190 560 300 690M190 240 70 170M190 240 90 330M190 240 250 90M410 240 340 120M410 240 540 150M410 240 520 330M410 560 540 500M410 560 500 690M410 560 300 690M60 640-20 560M70 170 90 330M540 150 620 220M520 330 540 500M250 90 340 120M250 90 200-20M500 690 560 820M120 720 90 820M300 690 330 820M70 170-20 100M90 330-20 400M540 150 580-20M520 330 620 400"/>
+        <circle cx="60" cy="640" r="5"/><circle cx="120" cy="720" r="4"/><circle cx="300" cy="690" r="6"/><circle cx="70" cy="170" r="5"/><circle cx="90" cy="330" r="4"/><circle cx="250" cy="90" r="5"/><circle cx="340" cy="120" r="4"/><circle cx="540" cy="150" r="6"/><circle cx="520" cy="330" r="4"/><circle cx="540" cy="500" r="5"/><circle cx="500" cy="690" r="4"/>
+      </g>
+      <path class="art-line" d="M190 560V240l220 320V240"/>
+      <g class="art-node"><circle cx="190" cy="560" r="13"/><circle cx="190" cy="240" r="13"/><circle cx="410" cy="560" r="13"/><circle cx="410" cy="240" r="13"/></g>
+    </svg>
+  </aside>
+  <main class="login-main">
+    <div class="login-box">
+      <div class="brand brand-lg"><svg class="icon brand-mark" aria-hidden="true"><use href="#i-logo"/></svg><span class="brand-name">Neural <b>Event</b></span></div>
+      <h1>Sign in</h1>
+      <p class="muted">Sign in to manage and join events.</p>
+      <%- include('../partials/flash') %>
+      <form method="post" action="/login" class="form">
+        <label>Username
+          <input type="text" name="username" value="<%= values.username || '' %>" required minlength="3" maxlength="30" autocomplete="username" autocapitalize="none" spellcheck="false" data-username autofocus>
+        </label>
+        <label>Password
+          <input type="password" name="password" required autocomplete="current-password">
+        </label>
+        <button class="btn btn-primary btn-lg btn-block">Sign in</button>
+      </form>
+      <p class="muted small">No account yet? Accounts are created by the admin.</p>
+    </div>
+  </main>
 </div>
 <%- include('../partials/foot') %>

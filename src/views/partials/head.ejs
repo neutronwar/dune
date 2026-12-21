@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %>DuneEvent</title>
+  <title><%= typeof title !== 'undefined' ? title + ' · ' : '' %>Neural Event</title>
+  <meta name="theme-color" content="#0b1f25">
+  <link rel="icon" type="image/svg+xml" href="<%= (typeof asset === 'function' ? asset('/favicon.svg') : '/favicon.svg') %>">
+  <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <% (typeof styles !== 'undefined' ? styles : []).forEach((href) => { %>
   <link rel="stylesheet" href="<%= (typeof asset === 'function' ? asset(href) : href) %>">
 <% }) %>
   <link rel="stylesheet" href="<%= (typeof asset === 'function' ? asset('/css/style.css') : '/css/style.css') %>">
 </head>
 <body>
+<%- include('icons') %>

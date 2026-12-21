@@ -8,7 +8,7 @@ const { requireAdmin } = require('../middleware/auth');
 const mongoose = require('mongoose');
 const { escapeRegex, notFound, safeRedirect, codeFromSearch, normalizeLink } = require('../utils/helpers');
 const { publish, publishOrder, publishUser, orderPayload } = require('../realtime');
-const { CURRENCY_CODES, roundMoney, priceOf, addTotal } = require('../utils/money');
+const { CURRENCY_CODES, roundMoney, priceOf, candyPricesOf, addTotal } = require('../utils/money');
 const dispatcher = require('../dispatcher');
 
 const router = express.Router();
@@ -19,8 +19,12 @@ router.use(requireAdmin);
 router.use('/files', require('./files'));
 // Menu Pembayaran (lihat routes/payments.js)
 router.use('/payments', require('./payments'));
-// Menu Server: daftar server API (lihat routes/server.js)
-router.use('/server', require('./server'));
+// Menu Settings: server API untuk memproses order (lihat routes/settings.js)
+router.use('/settings', require('./settings'));
+// Alamat lama menu Server
+router.get(['/server', '/server/:id'], (req, res) => res.redirect('/admin/settings'));
+// Menu Popularity: total candy, order candy, kirim manual (lihat routes/popularity.js)
+router.use('/popularity', require('./popularity'));
 // Menu History Webhook (lihat routes/webhooks.js)
 router.use('/webhooks', require('./webhooks'));
 
@@ -53,7 +57,7 @@ const orderRow = (o) => ({
   code: o.code || null,
   createdAt: o.createdAt,
   user: o.user && o.user.name ? { id: String(o.user._id), name: o.user.name, username: o.user.username } : null,
-  // Pengiriman ke server API (menu Server)
+  // Pengiriman ke server API (menu Settings)
   dispatch: o.dispatch
     ? {
       status: o.dispatch.status,
@@ -84,6 +88,8 @@ const userRow = (u, selfId, bill) => {
     price: pricing.price,
     currency: pricing.currency,
     customPrice: pricing.custom,
+    // Harga Popularity per 1.000 candy (null = belum diatur)
+    candyPrices: candyPricesOf(u),
     // Tagihan: jumlah harga order belum dibayar (tidak dibatalkan) per mata uang; pending = bukti bayar menunggu verifikasi
     ...(bill ? { unpaidCount: bill.unpaid, unpaidTotals: bill.unpaidTotals, pendingCount: bill.pending } : {}),
   };
@@ -127,10 +133,11 @@ async function dashboardData(selfId) {
       User.countDocuments({ role: 'user' }),
       User.countDocuments({ role: 'admin' }),
       User.countDocuments({ isActive: false }),
-      Order.countDocuments(),
-      Order.countDocuments({ createdAt: { $gte: startOfToday } }),
-      Order.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
-      Order.find().sort({ createdAt: -1 }).limit(10).populate('user', 'name username'),
+      // Angka & tabel dashboard = order Invite Link; order candy ada di menu Popularity
+      Order.countDocuments(Order.LINK),
+      Order.countDocuments({ ...Order.LINK, createdAt: { $gte: startOfToday } }),
+      Order.aggregate([{ $match: Order.LINK }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+      Order.find(Order.LINK).sort({ createdAt: -1 }).limit(10).populate('user', 'name username'),
       User.find().sort({ createdAt: -1 }).limit(10),
     ]);
 
@@ -155,6 +162,14 @@ router.get('/api/dashboard', async (req, res) => {
 
 /* -------------------------------- Users -------------------------------- */
 
+// Isian harga: kosong = null; boleh pakai koma desimal (0,5) untuk USD. undefined = tidak valid
+function parsePrice(input, currency) {
+  const raw = String(input ?? '').trim().replace(/\s/g, '');
+  if (!raw) return null;
+  const num = Number(currency === 'IDR' ? raw.replace(/[.,]/g, '') : raw.replace(',', '.'));
+  return Number.isFinite(num) && num >= 0 && num <= 1e9 ? roundMoney(num, currency) : undefined;
+}
+
 function parseUserForm(body, { isNew }) {
   const data = {
     name: String(body.name || '').trim(),
@@ -162,16 +177,16 @@ function parseUserForm(body, { isNew }) {
     role: body.role === 'admin' ? 'admin' : 'user',
     isActive: body.isActive === 'on',
     currency: CURRENCY_CODES.includes(body.currency) ? body.currency : 'IDR',
-    price: null,
   };
-  // Harga per order: kosong = harga default; boleh pakai koma desimal (0,5) untuk USD
-  const rawPrice = String(body.price ?? '').trim().replace(/\s/g, '');
+  data.price = parsePrice(body.price, data.currency); // kosong = harga default
+  data.candyPrices = {
+    candyCane: parsePrice(body.candyCanePrice, data.currency),
+    winterGiftBox: parsePrice(body.winterGiftBoxPrice, data.currency),
+  };
   let priceError = null;
-  if (rawPrice) {
-    const num = Number(data.currency === 'IDR' ? rawPrice.replace(/[.,]/g, '') : rawPrice.replace(',', '.'));
-    if (!Number.isFinite(num) || num < 0 || num > 1e9) priceError = 'Invalid price per order.';
-    else data.price = roundMoney(num, data.currency);
-  }
+  if (data.price === undefined) priceError = 'Invalid price per order.';
+  else if (data.candyPrices.candyCane === undefined) priceError = 'Invalid Candy Cane price.';
+  else if (data.candyPrices.winterGiftBox === undefined) priceError = 'Invalid Winter Gift Box price.';
   const password = String(body.password || '');
   let error = null;
   if (priceError) error = priceError;
@@ -291,7 +306,7 @@ router.get('/orders', async (req, res) => {
   // Pilihan user untuk form "Tambah order"
   const [users, orderClose] = await Promise.all([User.find().sort({ name: 1 }).select('name username role'), Setting.orderClose()]);
   res.render('admin/orders/index', {
-    title: 'Manage Orders',
+    title: 'Invite Link',
     status,
     orderClose,
     users: users.map((u) => ({ id: String(u._id), name: u.name, username: u.username, role: u.role })),
@@ -367,7 +382,7 @@ router.post('/settings/order-close', async (req, res) => {
 
 router.get('/api/orders', async (req, res) => {
   const p = dtParams(req.query, { createdAt: 'createdAt', closedAt: 'closedAt', link: 'link', status: 'status', clicks: 'clicks', paymentStatus: 'paymentStatus' }, { createdAt: -1 });
-  const base = Order.STATUSES.includes(req.query.status) ? { status: req.query.status } : {};
+  const base = { ...Order.LINK, ...(Order.STATUSES.includes(req.query.status) ? { status: req.query.status } : {}) };
   const filter = { ...base };
   // Jika yang dicari berupa link berisi code=, cari berdasarkan code-nya saja
   const code = codeFromSearch(req.query.q);
@@ -385,6 +400,14 @@ router.get('/api/orders', async (req, res) => {
     Order.find(filter).sort(p.sort).skip(p.start).limit(p.length).populate('user', 'name username').populate('dispatch.server', 'name').populate('dispatch.assignedServer', 'name'),
   ]);
   res.json({ draw: p.draw, recordsTotal, recordsFiltered, data: orders.map(orderRow) });
+});
+
+// Aksi di bawah hanya untuk order Invite Link; order candy diatur di routes/popularity.js
+router.use('/orders/:id', async (req, res, next) => {
+  if (mongoose.isValidObjectId(req.params.id) && (await Order.exists({ _id: req.params.id, ...Order.CANDY }))) {
+    throw notFound('This is a candy order. Manage it on the Popularity page.');
+  }
+  next();
 });
 
 // Dipanggil (fetch) saat admin menekan "Go to link"; link-nya dibuka langsung oleh browser
@@ -409,7 +432,7 @@ router.post('/orders/:id/dispatch', async (req, res) => {
   reply(req, res, {
     message: order.dispatch?.resend
       ? 'This order\'s job is still running on the server. A new job will be sent once that job has fully finished.'
-      : pinned ? 'The order will be sent again to the same server once it is free.' : 'The order is queued and will be sent to a free server.',
+      : pinned ? 'The order will be sent again once the server is free.' : 'The order is queued and will be sent once the server is free.',
     redirect: back,
   });
 });

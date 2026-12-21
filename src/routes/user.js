@@ -9,9 +9,12 @@ const { publish, publishOrder, orderPayload } = require('../realtime');
 const payConfig = require('../config/payment');
 const { detectImage, saveProof, removeProof } = require('../utils/proofs');
 const { normalizeLink } = require('../utils/helpers');
-const { formatMoney, priceOf, roundMoney } = require('../utils/money');
+const { formatMoney, priceOf, roundMoney, candyPricesOf } = require('../utils/money');
 const qris = require('../qris');
+const usdt = require('../usdt');
 const dispatcher = require('../dispatcher');
+const candy = require('../candy');
+const CandySend = require('../models/CandySend');
 const duitku = require('../duitku');
 
 const router = express.Router();
@@ -57,14 +60,67 @@ const limitError = (l) =>
 const renderPage = async (req, res, { status = 200, error = null, link = '' } = {}) => {
   const pay = payViewOf(req.user);
   const [limit, orderClose] = await Promise.all([unpaidLimitOf(req.user), Setting.orderClose()]);
-  res.status(status).render('user/dashboard', { title: 'Orders', orderError: error, link, price: pay.price, currency: pay.currency, pay, limit, orderClose });
+  res.status(status).render('user/dashboard', { title: 'Invite Link', orderError: error, link, price: pay.price, currency: pay.currency, pay, limit, orderClose });
 };
 
 router.get('/dashboard', requireAuth, (req, res) => renderPage(req, res));
 
+/* ------------------------------- Popularity ------------------------------- */
+
+// Halaman order candy. Hanya jenis candy yang harganya sudah diatur admin untuk user ini yang bisa dipesan.
+const renderPopularity = async (req, res, { status = 200, error = null, form = {} } = {}) => {
+  const pay = payViewOf(req.user);
+  const prices = candyPricesOf(req.user);
+  const [limit, close] = await Promise.all([unpaidLimitOf(req.user), Setting.popularityClose()]);
+  res.status(status).render('user/popularity', {
+    title: 'Popularity', orderError: error, form, price: pay.price, currency: pay.currency, pay, limit, close,
+    items: Object.entries(CandySend.ITEMS).map(([id, name]) => ({ id, name, price: prices[candy.PRICE_KEY[id]] })).filter((i) => i.price !== null),
+    maxAmount: candy.MAX_AMOUNT,
+  });
+};
+
+router.get('/popularity', requireAuth, (req, res) => renderPopularity(req, res));
+
+// Jenis candy yang stoknya cukup untuk dipesan (jumlah stoknya tidak dikirim ke user); null = tidak terbaca
+router.get('/api/candy-stock', requireAuth, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ inStock: await candy.inStock() });
+});
+
+router.get('/api/candy-orders', requireAuth, async (req, res) => {
+  const orders = await Order.find({ user: req.user._id, ...Order.CANDY }).sort({ createdAt: -1 }).limit(1000);
+  // Detail pengiriman (state, pesan server) khusus admin
+  res.json({
+    data: orders.map((o) => ({
+      id: String(o._id), recipient: o.candy.recipient, candy: CandySend.ITEMS[o.candy.itemId], amount: o.candy.amount, sent: o.candy.sent,
+      price: o.price, currency: o.currency, status: o.status, note: o.candy.note, paymentStatus: o.paymentStatus, createdAt: o.createdAt,
+    })),
+  });
+});
+
+router.post('/popularity/orders', requireAuth, async (req, res) => {
+  const fail = (status, error) => renderPopularity(req, res, { status, error, form: req.body });
+  // Batas waktu Popularity (diatur admin): setelah waktu itu order baru ditolak
+  if ((await Setting.popularityClose()).closed) return fail(403, 'Popularity orders are closed. New orders can no longer be placed.');
+  const { data, error } = candy.parse(req.body);
+  if (error) return fail(422, error);
+  const quote = candy.quote(req.user, data);
+  if (!quote) return fail(422, `${CandySend.ITEMS[data.itemId]} is not available for your account.`);
+  if ((await candy.inStock())?.[data.itemId] === false) return fail(409, `${CandySend.ITEMS[data.itemId]} is out of stock right now. Please try again later.`);
+  // Batas tagihan belum lunas (USD), dihitung bersama tagihan Invite Link
+  const limit = await unpaidLimitOf(req.user);
+  const after = limit && roundMoney(limit.used + quote.total, limit.currency);
+  if (limit && after > limit.limit) {
+    return fail(403, `This order (${formatMoney(quote.total, quote.currency)}) would bring your unpaid bill to ${formatMoney(after, limit.currency)}, above the ${formatMoney(limit.limit, limit.currency)} limit. Pay your current bill or order less.`);
+  }
+  await candy.placeOrder(req.user, data, quote);
+  req.flash('success', 'Order submitted. You can follow its status below.');
+  res.redirect('/popularity');
+});
+
 // Data tabel riwayat order (DataTables, diproses di browser)
 router.get('/api/orders', requireAuth, async (req, res) => {
-  const orders = await Order.find({ user: req.user._id }).select('-link').sort({ createdAt: -1 }).limit(1000);
+  const orders = await Order.find({ user: req.user._id, ...Order.LINK }).select('-link').sort({ createdAt: -1 }).limit(1000);
   // Link sengaja tidak dikirim ke member; hanya code
   res.json({ data: orders.map((o) => ({ ...orderPayload(o), code: o.code, createdAt: o.createdAt })) });
 });
@@ -75,7 +131,9 @@ router.get('/api/payment', requireAuth, async (req, res) => {
   const bill = await Order.billOf(req.user._id);
   // QR aktif (status disinkronkan ke Duitku lebih dulu, dibatasi agar tidak terlalu sering)
   const active = payConfig.gateway === 'duitku' ? await qris.activeFor(req.user._id) : null;
-  const pay = payViewOf(req.user, active ? active.currency || 'IDR' : bill.currency);
+  const usdtActive = payConfig.binanceAuto.enabled ? await usdt.activeFor(req.user._id) : null;
+  const open = active || usdtActive;
+  const pay = payViewOf(req.user, open ? open.currency || 'IDR' : bill.currency);
   const filter = bill.filter;
   const [orders, pending, latest] = await Promise.all([
     Order.find(filter).select('code createdAt').sort({ createdAt: -1 }).limit(100),
@@ -93,9 +151,10 @@ router.get('/api/payment', requireAuth, async (req, res) => {
     currency: pending[0]?._id || pay.currency,
   };
   res.json({
-    gateway: pay.gateway, // 'duitku' (QRIS) atau 'manual' (upload bukti)
+    gateway: pay.gateway, // 'duitku' (QRIS), 'binance' (USDT otomatis) atau 'manual' (upload bukti)
     methodLabel: payConfig.duitku.methodLabel,
     qris: active ? await qris.qrisPayload(active) : null,
+    usdt: usdtActive ? usdt.payload(usdtActive) : null,
     count: bill.count,
     currency: pay.currency,
     // Harga per order tagihan ini (null jika berbeda-beda); tanpa tagihan: harga user saat ini
@@ -123,6 +182,24 @@ router.get('/api/payment', requireAuth, async (req, res) => {
   });
 });
 
+/* --------------------------- Riwayat pembayaran --------------------------- */
+
+router.get('/payments', requireAuth, (req, res) => {
+  const { price, currency } = priceOf(req.user);
+  res.render('user/payments', { title: 'Payments', price, currency, pay: payViewOf(req.user) });
+});
+
+router.get('/api/payments', requireAuth, async (req, res) => {
+  const payments = await Payment.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(1000);
+  res.json({
+    data: payments.map((p) => ({
+      id: String(p._id), createdAt: p.createdAt, paidAt: Payment.paidAtOf(p), channel: Payment.channelOf(p), gateway: p.gateway || 'manual',
+      method: p.method, reference: Payment.referenceOf(p), payAmount: p.binance?.payAmount || '', count: p.count, codes: p.codes, ...Payment.breakdown(p),
+      amount: p.amount, currency: p.currency || 'IDR', status: p.status, note: p.note, expiresAt: p.duitku?.expiresAt || p.binance?.expiresAt || null,
+    })),
+  });
+});
+
 /* ------------------------------ Bukti bayar ------------------------------ */
 
 const proofUpload = multer({
@@ -141,9 +218,11 @@ function payReply(req, res, { ok = true, status, message, data = {} }) {
 // User mengirim bukti bayar untuk tagihannya saat ini (order belum dibayar, satu mata uang: lihat Order.billOf).
 // Hanya jika cara bayar tagihan itu manual (Duitku tidak aktif, atau tagihan USD).
 router.post('/payments', requireAuth, async (req, res, next) => {
+  // USDT otomatis yang belum terdeteksi: buktinya dilampirkan ke pembayaran itu
+  const waiting = await usdt.activeFor(req.user._id, { sync: false });
   const bill = await Order.billOf(req.user._id);
-  if (!bill.count) return payReply(req, res, { ok: false, status: 409, message: 'There is no bill to pay.' });
-  const pay = payViewOf(req.user, bill.currency);
+  if (!bill.count && !waiting) return payReply(req, res, { ok: false, status: 409, message: 'There is no bill to pay.' });
+  const pay = payViewOf(req.user, waiting ? 'USD' : bill.currency);
   if (pay.gateway === 'duitku') {
     return payReply(req, res, { ok: false, status: 409, message: `Manual payment is not available. Pay with ${payConfig.duitku.methodLabel} in the Pay menu.` });
   }
@@ -156,6 +235,16 @@ router.post('/payments', requireAuth, async (req, res, next) => {
       if (!req.file) return payReply(req, res, { ok: false, status: 422, message: 'Choose a payment proof photo/screenshot first.' });
       const mimetype = detectImage(req.file.buffer);
       if (!mimetype) return payReply(req, res, { ok: false, status: 422, message: 'Payment proof must be an image (JPG, PNG, or WEBP).' });
+
+      if (waiting) {
+        const name = await saveProof(req.file.buffer);
+        const p = await usdt.attachProof(waiting, { storedName: name, originalName: String(req.file.originalname || '').slice(0, 255), mimetype, size: req.file.size });
+        if (!p) {
+          await removeProof(name);
+          return payReply(req, res, { ok: false, status: 409, message: 'This payment has already been processed. Check its status in Payments.' });
+        }
+        return payReply(req, res, { status: 201, message: `Payment proof submitted. ${formatMoney(p.amount, p.currency)} for ${p.count} order(s) is being verified by the admin.`, data: { payment: { id: String(p._id) } } });
+      }
 
       // Kunci order yang ditagih ke bukti ini secara atomik (order yang sama tidak bisa masuk dua bukti)
       const paymentId = new mongoose.Types.ObjectId();
@@ -220,6 +309,32 @@ router.post('/payments/qris', requireAuth, async (req, res) => {
   }
 });
 
+/* ------------------------ USDT otomatis (Binance) ------------------------ */
+
+router.post('/payments/usdt', requireAuth, async (req, res) => {
+  if (!payConfig.binanceAuto.enabled) return res.status(409).json({ ok: false, error: 'Automatic Binance payment is not active.' });
+  try {
+    const { payment, created } = await usdt.createFor(req.user);
+    res.status(created ? 201 : 200).json({ ok: true, message: `Send exactly ${payment.binance.payAmount} USDT.`, usdt: usdt.payload(payment) });
+  } catch (e) {
+    qrisError(res, e);
+  }
+});
+
+router.post('/payments/usdt/:id/cancel', requireAuth, async (req, res) => {
+  try {
+    const p = await usdt.cancelFor(req.user._id, req.params.id);
+    const message = {
+      cancelled: 'Payment cancelled. Orders are back to Unpaid.',
+      approved: 'This payment has already been received, orders are Paid.',
+      expired: 'This payment has expired. Orders are back to Unpaid.',
+    }[p.status] || 'Payment status updated.';
+    res.json({ ok: true, status: p.status, message });
+  } catch (e) {
+    qrisError(res, e);
+  }
+});
+
 // Batalkan QR aktif: order kembali Belum bayar
 router.post('/payments/:id/cancel', requireAuth, async (req, res) => {
   try {
@@ -251,7 +366,7 @@ router.post('/payments/duitku/callback', async (req, res) => {
 // short = jumlah klik yang kurang (1..target); progres dimundurkan menjadi target - short.
 router.post('/orders/:id/report', requireAuth, async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ ok: false, error: 'Order not found.' });
-  const order = await Order.findOne({ _id: req.params.id, user: req.user._id });
+  const order = await Order.findOne({ _id: req.params.id, user: req.user._id, ...Order.LINK });
   if (!order) return res.status(404).json({ ok: false, error: 'Order not found.' });
   if (order.status !== 'completed') {
     return res.status(409).json({ ok: false, error: 'Shortfall reports are only for Completed orders.' });
@@ -280,7 +395,7 @@ router.post('/orders/:id/report', requireAuth, async (req, res) => {
 });
 
 router.post('/orders', requireAuth, async (req, res) => {
-  // Batas waktu order (diatur admin di menu Orders): setelah waktu itu order baru ditolak
+  // Batas waktu order (diatur admin di menu Invite Link): setelah waktu itu order baru ditolak
   if ((await Setting.orderClose()).closed) {
     return renderPage(req, res, { status: 403, error: 'Orders are closed. New orders can no longer be placed.', link: String(req.body.link || '') });
   }

@@ -4,19 +4,19 @@
     <h1>Files <span class="live" data-live>Live</span></h1>
     <p class="muted"><span data-total>–</span> file · total <span data-total-size>–</span></p>
   </div>
-  <button type="button" class="btn btn-primary" data-open="upload-dialog">⬆ Upload file</button>
+  <button type="button" class="btn btn-primary" data-open="upload-dialog"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Upload file</button>
 </div>
 
 <dialog id="upload-dialog" class="dialog">
   <form method="post" action="/admin/files" enctype="multipart/form-data" class="form" data-upload-form>
     <div class="dialog-head">
       <h2>Upload file</h2>
-      <button type="button" class="icon-btn" data-close aria-label="Close">✕</button>
+      <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
 
     <label class="dropzone" data-dropzone>
       <input type="file" name="files" multiple required data-file-input>
-      <span class="dropzone-icon">📁</span>
+      <span class="dropzone-icon"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg></span>
       <strong>Click to choose files</strong>
       <span class="muted small">or drag &amp; drop files here</span>
       <span class="muted small">Max. <%= maxFiles %> files, each up to <%= maxMb >= 1024 ? (Math.round(maxMb / 102.4) / 10).toString().replace('.', ',') + ' GB' : maxMb + ' MB' %></span>

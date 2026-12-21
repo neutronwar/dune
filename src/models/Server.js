@@ -3,7 +3,8 @@ const mongoose = require('mongoose');
 
 const newWebhookToken = () => crypto.randomBytes(24).toString('hex');
 
-// Server API eksternal yang dibaca dari menu Server (endpoint /api/status, /api/remaining, /api/jobs).
+// Server API yang memproses order, diatur di menu Settings. Hanya satu yang dipakai: Server.current()
+// (endpoint /api/status, /api/remaining, /api/jobs).
 // API key tidak ikut terbaca kecuali diminta dengan .select('+apiKey'), dan tidak pernah dikirim ke browser.
 const serverSchema = new mongoose.Schema(
   {
@@ -37,6 +38,13 @@ serverSchema.statics.normalizeUrl = function normalizeUrl(input) {
   } catch {
     return null;
   }
+};
+
+// Satu-satunya server yang dipakai (yang pertama dibuat). Data lama bisa berisi server lain: server itu tidak dikirimi
+// order lagi dan bisa dihapus dari menu Settings.
+serverSchema.statics.current = function current({ withKey = false } = {}) {
+  const q = this.findOne().sort({ createdAt: 1, _id: 1 });
+  return withKey ? q.select('+apiKey') : q;
 };
 
 serverSchema.statics.newWebhookToken = newWebhookToken;
