@@ -24,6 +24,8 @@ const candySendSchema = new mongoose.Schema(
     failures: { type: Number, default: 0 },
     accountErrors: { type: [new mongoose.Schema({ iggId: String, error: String }, { _id: false })], default: [] },
     error: { type: String, default: '' },
+    remoteId: { type: String, default: '' }, // id pengiriman di server (POST /api/candy 202), untuk GET /api/candy/status?id=
+    progress: { type: Number, default: null }, // jumlah terkirim menurut server selama status sending
     order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', default: null }, // null = kirim manual dari form admin
     sentBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     finishedAt: { type: Date, default: null },

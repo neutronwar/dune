@@ -23,7 +23,7 @@ const row = (s) => ({
   itemId: s.itemId,
   candy: CandySend.ITEMS[s.itemId],
   amount: s.amount,
-  sent: s.sent,
+  sent: s.status === 'sending' ? s.progress : s.sent, // selama dikirim: progres dari server
   status: s.status,
   error: s.error,
   failures: s.failures,

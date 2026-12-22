@@ -1,6 +1,8 @@
 // Pengiriman candy (menu Popularity) lewat POST /api/candy di server Settings.
-// Server baru menjawab setelah pengiriman selesai (bisa beberapa menit), jadi dijalankan di latar belakang dan hasilnya
-// disimpan di CandySend. Tidak pernah dikirim ulang otomatis: jika hasilnya tidak pasti, candy bisa terkirim dua kali.
+// Server hanya menerima pengiriman (202 + id) lalu mengirim di latar belakang; hasilnya dibaca tiap POLL_MS lewat
+// GET /api/candy/status?id= dan disimpan di CandySend. Jadi tidak ada request yang menunggu beberapa menit (Cloudflare
+// memutusnya setelah 100 detik: HTTP 524). Launcher lama yang baru menjawab setelah selesai tetap didukung.
+// Tidak pernah dikirim ulang otomatis: jika hasilnya tidak pasti, candy bisa terkirim dua kali.
 //
 // Order candy dari user (Order dengan field candy) memakai jalur yang sama, satu per satu dari yang paling lama disetujui:
 //   waiting -> (disetujui admin, atau otomatis) queued -> sending -> done
@@ -18,6 +20,9 @@ const MAX_AMOUNT = 1000000;
 const MAX_NAME_BYTES = 13; // batas nickname di server (byte UTF-8)
 const CHECK_FIRST = 'Check the launcher log or the balances in the game before sending again, so candy is not sent twice.';
 const QUEUE_EVERY_MS = 30 * 1000;
+const POLL_MS = 5 * 1000; // baca progres pengiriman yang berjalan di server
+const LOST_AFTER_MS = 60 * 60 * 1000; // server tidak bisa dihubungi selama ini: hasilnya dianggap tidak diketahui
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PRICE_KEY = { 840: 'candyCane', 841: 'winterGiftBox' };
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const log = (...a) => console.log('[candy]', ...a);
@@ -56,8 +61,41 @@ function outcomeOf(data, amount) {
   };
 }
 
-async function run(server, doc) {
-  let result;
+// Tunggu hasil pengiriman yang sudah diterima server (doc.remoteId) lewat GET /api/candy/status?id=.
+// Gangguan sementara (mis. HTTP 524/502 dari Cloudflare, server tidak terjangkau) hanya ditunggu: pengiriman tetap
+// berjalan di server.
+async function follow(server, doc) {
+  let reached = Date.now();
+  let progress = doc.progress ?? null;
+  for (;;) {
+    await sleep(POLL_MS);
+    let last;
+    try {
+      last = (await serverApi.candyStatus(server, doc.remoteId)).data?.last;
+      reached = Date.now();
+    } catch (err) {
+      if (!(err instanceof serverApi.ServerApiError)) throw err;
+      if (err.httpStatus === 404) {
+        return { status: 'unknown', error: `The server no longer knows this send (the launcher may have restarted). ${CHECK_FIRST}` };
+      }
+      if (Date.now() - reached < LOST_AFTER_MS) continue;
+      return { status: 'unknown', error: `No reply from the server for ${LOST_AFTER_MS / 60000} minutes (${err.message.replace(/\.$/, '')}). ${CHECK_FIRST}` };
+    }
+    if (!last || String(last.id) !== doc.remoteId) return { status: 'unknown', error: `The server sent an unexpected status reply. ${CHECK_FIRST}` };
+    if (last.stage === 'finished') return outcomeOf(last, doc.amount);
+    if (last.stage === 'failed') {
+      // 4xx (mis. 422: stok kurang) = ditolak sebelum ada yang dikirim
+      if (last.errorStatus >= 400 && last.errorStatus < 500) return { status: 'rejected', sent: 0, error: String(last.error || 'Rejected by the server.') };
+      return { status: 'unknown', error: `${String(last.error || 'The send failed on the server').replace(/\.$/, '')}. ${CHECK_FIRST}` };
+    }
+    if (Number.isFinite(last.sent) && last.sent !== progress) {
+      progress = last.sent;
+      await CandySend.updateOne({ _id: doc._id, status: 'sending' }, { $max: { progress } });
+    }
+  }
+}
+
+async function request(server, doc) {
   try {
     const data = await serverApi.candySend(server, {
       name: doc.recipient,
@@ -65,12 +103,38 @@ async function run(server, doc) {
       itemId: doc.itemId,
       ...(doc.itemId === 840 ? { leaveCurrent: doc.leaveCurrent, leaveAfter: doc.leaveAfter } : {}),
     });
-    result = outcomeOf(data, doc.amount);
+    if (!data?.accepted) return outcomeOf(data, doc.amount); // launcher lama: balasannya sudah hasil akhir
+    const id = String(data.last?.id ?? '').slice(0, 100);
+    if (!id) return { status: 'unknown', error: `The server accepted the send but gave no id to follow it. ${CHECK_FIRST}` };
+    doc.remoteId = id;
+    await CandySend.updateOne({ _id: doc._id }, { $set: { remoteId: id } });
+    log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: accepted by the server (${id})`);
+    return await follow(server, doc);
   } catch (err) {
-    result = err.notSent
+    return err.notSent
       ? { status: 'rejected', sent: 0, error: err.message, temporary: err.temporary }
       : { status: 'unknown', error: `${err.message} ${CHECK_FIRST}` };
   }
+}
+
+const run = async (server, doc) => finish(doc, await request(server, doc));
+
+/**
+ * Webhook candy_sent / candy_send_finished dari launcher: naikkan progres pengiriman yang sedang berjalan
+ * (dicocokkan dari nickname, jenis candy dan jumlah; hanya ada satu yang berjalan). Hasil akhir tetap dari
+ * GET /api/candy/status?id=. Mengembalikan CandySend yang cocok, atau null.
+ */
+async function noteProgress({ recipient, itemId, requested, sent }) {
+  if (!recipient || !CandySend.ITEMS[itemId] || !Number.isFinite(requested) || !(sent >= 0)) return null;
+  return CandySend.findOneAndUpdate(
+    { status: 'sending', recipient, itemId, amount: requested },
+    { $max: { progress: Math.min(sent, requested) } },
+    { returnDocument: 'after' }
+  );
+}
+
+// Simpan hasil di riwayat
+async function finish(doc, result) {
   const { temporary, ...saved } = result;
   // Order yang hanya perlu menunggu tidak dicatat di riwayat (dicoba lagi tiap QUEUE_EVERY_MS)
   if (temporary && doc.order) await CandySend.deleteOne({ _id: doc._id });
@@ -271,19 +335,35 @@ async function pump() {
   }
 }
 
-// Pengiriman yang terputus karena aplikasi mati: hasilnya tidak diketahui (server mungkin tetap melanjutkan)
+// Lanjut membaca hasil pengiriman yang sudah diterima server sebelum aplikasi mati
+async function resume(server, doc) {
+  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: following send ${doc.remoteId} again after a restart`);
+  const result = await follow(server, doc).catch((err) => ({ status: 'unknown', error: `${err.message} ${CHECK_FIRST}` }));
+  await finish(doc, result);
+  const order = doc.order && await Order.findOne({ _id: doc.order, 'candy.state': 'sending' });
+  if (order) await settle(order, result);
+}
+
+// Saat aplikasi mulai: pengiriman yang sudah punya id di server diikuti lagi. Yang terputus sebelum diterima server
+// hasilnya tidak diketahui (server mungkin tetap melanjutkan).
 async function start() {
+  const server = await Server.current({ withKey: true });
+  const resumed = server ? await CandySend.find({ status: 'sending', remoteId: { $ne: '' } }) : [];
+  const STOPPED = `The app stopped while this was being sent. ${CHECK_FIRST}`;
   const { modifiedCount } = await CandySend.updateMany(
-    { status: 'sending' },
-    { $set: { status: 'unknown', finishedAt: new Date(), error: `The app stopped while this was being sent. ${CHECK_FIRST}` } }
+    { status: 'sending', _id: { $nin: resumed.map((d) => d._id) } },
+    { $set: { status: 'unknown', finishedAt: new Date(), error: STOPPED } }
   );
   if (modifiedCount) log(`${modifiedCount} interrupted send marked as unknown`);
   await Order.updateMany(
-    { 'candy.state': 'sending' },
-    { $set: { 'candy.state': 'review', 'candy.error': `The app stopped while this was being sent. ${CHECK_FIRST}` } }
+    { 'candy.state': 'sending', _id: { $nin: resumed.map((d) => d.order).filter(Boolean) } },
+    { $set: { 'candy.state': 'review', 'candy.error': STOPPED } }
   );
+  for (const doc of resumed) {
+    resume(server, doc).catch((err) => log('could not save the result:', err.message)).then(pump);
+  }
   setInterval(pump, QUEUE_EVERY_MS).unref?.();
   pump();
 }
 
-module.exports = { parse, send, start, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, send, start, noteProgress, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

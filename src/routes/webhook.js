@@ -8,6 +8,8 @@
 // Link lama POST /webhook/<token> tetap diterima; jika body berisi appId, appId yang dipakai.
 // Event game_result yang berhasil (code 0) menambah progres +1 pada order yang code-nya sama dengan urlCode
 // (logika sama dengan klik "Go to link": order jadi Diproses, lalu Selesai saat mencapai target).
+// Event candy_sent / candy_send_finished (pengiriman candy, menu Popularity) memperbarui progres pengiriman yang sedang
+// berjalan, lihat candy.noteProgress.
 // Event yang dikirim ulang (server, event, iggId, urlCode, time sama) hanya dihitung sekali.
 // Tanpa session/login. Balasan selalu JSON.
 const crypto = require('crypto');
@@ -16,6 +18,7 @@ const express = require('express');
 const Server = require('../models/Server');
 const Order = require('../models/Order');
 const WebhookEvent = require('../models/WebhookEvent');
+const candy = require('../candy');
 const { publish, publishOrder } = require('../realtime');
 
 const router = express.Router();
@@ -181,11 +184,20 @@ async function receive(req, res) {
   }
 
   let outcome = { result: 'ignored', order: null };
+  let candyProgress = '';
   if (event === 'game_result' && urlCode) {
     outcome = resultCode !== null && resultCode !== 0 ? { result: 'failed', order: null } : await countOrder(urlCode);
+  } else if (event === 'candy_sent' || event === 'candy_send_finished') {
+    const sent = numOrNull(b.sent);
+    const requested = numOrNull(b.requested);
+    const send = await candy.noteProgress({ recipient: str(b.recipient, 50), itemId: numOrNull(b.itemId), requested, sent });
+    if (send) {
+      outcome = { result: 'candy', order: null };
+      candyProgress = `${send.progress}/${send.amount}`;
+    }
   }
   const { result, order } = outcome;
-  const progress = order ? `${order.clicks ?? 0}/${order.target ?? Order.DEFAULT_TARGET}` : '';
+  const progress = order ? `${order.clicks ?? 0}/${order.target ?? Order.DEFAULT_TARGET}` : candyProgress;
   await WebhookEvent.updateOne({ _id: doc._id }, { $set: { result, order: order ? order._id : null, progress } });
   if (result === 'counted') publishOrder('updated', order);
   log(`${server.name}: ${event || '-'} ${urlCode || ''} -> ${result}${progress ? ` (${progress})` : ''} from ${clientIp(req)}`);

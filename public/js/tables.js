@@ -427,6 +427,7 @@
       no_order: ['No order', 'badge-danger'],
       order_done: ['Order already done', 'badge-off'],
       failed: ['Game failed', 'badge-danger'],
+      candy: ['Candy progress', 'badge-ok'],
       ignored: ['Ignored', 'badge-off'],
     };
     const resultBadge = (e) => {

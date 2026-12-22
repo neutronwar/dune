@@ -7,14 +7,16 @@ const mongoose = require('mongoose');
 //   no_order  = tidak ada order dengan code tersebut
 //   order_done = order sudah Selesai/Dibatalkan atau sudah mencapai target
 //   failed    = hasil game gagal (code != 0), tidak dihitung
-//   ignored   = event selain game_result / tanpa urlCode
-const RESULTS = ['counted', 'duplicate', 'no_order', 'order_done', 'failed', 'ignored'];
+//   candy     = candy_sent / candy_send_finished: progres pengiriman candy yang sedang berjalan diperbarui
+//   ignored   = event selain game_result / tanpa urlCode, atau event candy tanpa pengiriman yang cocok
+const RESULTS = ['counted', 'duplicate', 'no_order', 'order_done', 'failed', 'candy', 'ignored'];
 const KEEP_DAYS = 30;
 const RESULT_LABEL = {
   counted: '+1 counted',
   no_order: 'No order',
   order_done: 'Order already done',
   failed: 'Game failed',
+  candy: 'Candy progress',
   ignored: 'Ignored',
 };
 

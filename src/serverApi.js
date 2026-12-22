@@ -5,7 +5,9 @@
 //   GET <apiUrl>/api/jobs
 //   GET <apiUrl>/api/jobs/:id
 //   GET <apiUrl>/api/candy/totals  -> total candy semua akun yang terhubung (menu Popularity)
-//   POST <apiUrl>/api/candy  {name, amount, itemId, leaveCurrent?, leaveAfter?}  -> kirim candy (menu Popularity)
+//   POST <apiUrl>/api/candy  {name, amount, itemId, leaveCurrent?, leaveAfter?}  -> kirim candy (menu Popularity):
+//        launcher baru menjawab 202 {accepted, last: {id}} langsung dan mengirim di latar belakang
+//   GET <apiUrl>/api/candy/status?id=<id>  -> progres / hasil pengiriman candy itu
 //   POST <apiUrl>/api/link  {"url": "<link order>", "count": <jumlah yang dibutuhkan>}  -> kirim order ke server
 const http = require('http');
 const https = require('https');
@@ -15,10 +17,11 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const CANDY_TIMEOUT_MS = 60 * 60 * 1000; // pengiriman candy baru dijawab setelah selesai
 
 class ServerApiError extends Error {
-  constructor(message, status = 502) {
+  constructor(message, status = 502, httpStatus = null) {
     super(message);
     this.name = 'ServerApiError';
     this.status = status;
+    this.httpStatus = httpStatus; // status HTTP dari server API (null = tidak ada balasan)
   }
 }
 
@@ -55,9 +58,9 @@ function parseReply(path, status, text) {
   }
   if (status >= 400) {
     const detail = bodyMessage(data).replace(/\.+$/, '');
-    if (status === 401 || status === 403) throw new ServerApiError(`API key rejected (HTTP ${status})${detail ? `: ${detail}` : ''}.`);
-    if (status === 404) throw new ServerApiError(`${path}: not found (HTTP 404)${detail ? `: ${detail}` : ''}.`);
-    throw new ServerApiError(`Server replied HTTP ${status}${detail ? `: ${detail}` : ''}.`);
+    if (status === 401 || status === 403) throw new ServerApiError(`API key rejected (HTTP ${status})${detail ? `: ${detail}` : ''}.`, 502, status);
+    if (status === 404) throw new ServerApiError(`${path}: not found (HTTP 404)${detail ? `: ${detail}` : ''}.`, 502, status);
+    throw new ServerApiError(`Server replied HTTP ${status}${detail ? `: ${detail}` : ''}.`, 502, status);
   }
   return data;
 }
@@ -102,7 +105,9 @@ async function call(server, path, query = {}, { method = 'GET', body } = {}) {
 }
 
 /**
- * Kirim candy: POST /api/candy. Memakai http(s) langsung karena fetch bawaan Node memutus setelah 5 menit tanpa balasan.
+ * Kirim candy: POST /api/candy. Launcher baru langsung menjawab 202 {accepted: true, last: {id}} (hasilnya dibaca lewat
+ * candyStatus); launcher lama baru menjawab setelah pengiriman selesai, dengan hasilnya.
+ * Memakai http(s) langsung karena fetch bawaan Node memutus setelah 5 menit tanpa balasan (launcher lama).
  * Jika gagal, error.notSent = true berarti pasti belum ada yang terkirim (tidak tersambung, atau ditolak server).
  */
 function candySend(server, payload) {
@@ -153,6 +158,7 @@ const api = {
   jobs: (server) => call(server, '/api/jobs'),
   job: (server, id) => call(server, `/api/jobs/${encodeURIComponent(id)}`),
   candyTotals: (server) => call(server, '/api/candy/totals'),
+  candyStatus: (server, id) => call(server, '/api/candy/status', { id }),
   link: (server, url, count) => call(server, '/api/link', {}, { method: 'POST', body: count > 0 ? { url, count } : { url } }),
 };
 
