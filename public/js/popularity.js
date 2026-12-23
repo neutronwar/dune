@@ -78,7 +78,6 @@
 
   const setFormError = (message) => { formError.textContent = message || ''; formError.hidden = !message; };
   const ACTIVE = ['pending', 'sending'];
-  const RESENDS = 3; // MAX_RESENDS di src/candy.js
   const isActive = () => sends.some((s) => ACTIVE.includes(s.status));
   // Batas waktu Popularity; server juga menolak setelah waktu ini
   const closeAt = Date.parse(form.dataset.closeAt);
@@ -120,10 +119,10 @@
       cell('Time', time),
       cell('Recipient', el('strong', '', s.recipient)),
       cell('Candy', s.candy),
-      cell('Sent', `${s.status === 'pending' ? '–' : s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)}`),
+      cell('Sent', `${s.status === 'pending' && !s.sent ? '–' : s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)}`),
       cell('Status', el('div', 'cell-stack', el('span', `badge ${cls}`, label),
-        s.attempt ? el('div', 'small candy-note', `Automatic resend of the rest (${s.attempt}/${RESENDS})`) : null,
-        s.resent ? el('div', 'small candy-note', 'Resent manually') : null,
+        s.resends ? el('div', 'small candy-note', `Continued ${s.resends}× (the rest was resent)`) : null,
+        s.legacyResend ? el('div', 'small candy-note', 'Resend of an earlier send') : null,
         s.error ? el('div', 'small candy-note', s.error) : null,
         s.reason && !String(s.error).includes(s.reason) ? el('div', 'small candy-note', `Launcher: ${s.reason}`) : null,
         failed, sendActions(s))),
@@ -212,7 +211,9 @@
   async function cancelSend(s) {
     const ok = await window.uiConfirm({
       title: 'Cancel this send?',
-      message: `${fmt(s.amount)} ${s.candy} to ${s.recipient} is removed from the queue. Nothing has been sent yet.`,
+      message: s.continued
+        ? `The resend of ${fmt(s.amount - (s.sent || 0))} ${s.candy} to ${s.recipient} is cancelled and this row goes back to its last result.`
+        : `${fmt(s.amount)} ${s.candy} to ${s.recipient} is removed from the queue. Nothing has been sent yet.`,
       tone: 'danger',
       okText: 'Cancel send',
       cancelText: 'Keep it',
@@ -238,11 +239,11 @@
       title: 'Resend candy?',
       message: (known ? `${fmt(s.sent)} of ${fmt(s.amount)} ${s.candy} was sent to ${s.recipient}. The rest is filled in below.`
         : `The result of this send is not certain. Check the balance in the game first and enter only what is still missing, or candy may be sent twice.`)
-        + ' The resend goes to the end of the queue.',
+        + ' This row continues with the amount below (sent counts are added up) and goes to the end of the queue.',
       details: [['Candy', s.candy]],
       fields: [
         nameField(s.recipient),
-        { name: 'amount', label: 'Amount', type: 'number', value: rest, min: 1, max: Number(form.elements.amount.max), step: 1, required: true, inputmode: 'numeric' },
+        { name: 'amount', label: 'Amount to send now', type: 'number', value: rest, min: 1, max: Number(form.elements.amount.max), step: 1, required: true, inputmode: 'numeric' },
       ],
       tone: known ? 'primary' : 'danger',
       okText: 'Resend',

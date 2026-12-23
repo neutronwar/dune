@@ -23,7 +23,8 @@ const row = (s) => ({
   itemId: s.itemId,
   candy: CandySend.ITEMS[s.itemId],
   amount: s.amount,
-  sent: s.status === 'sending' ? s.progress : s.sent, // selama dikirim: progres dari server
+  // Total semua putaran; selama dikirim: yang sudah terkirim sebelumnya + progres putaran ini dari server
+  sent: s.status === 'sending' ? (s.base || 0) + (s.progress ?? 0) : s.sent,
   status: s.status,
   error: s.error,
   reason: s.status === 'complete' ? '' : s.reason, // alasan gagal dari launcher (webhook candy_send_failed)
@@ -31,8 +32,10 @@ const row = (s) => ({
   accountErrors: s.accountErrors.map((e) => ({ iggId: e.iggId, error: e.error })),
   by: s.sentBy?.name || null,
   order: Boolean(s.order),
-  attempt: s.attempt || 0, // > 0 = kirim ulang otomatis sisa dari Partly sent
-  resent: Boolean(s.retryOf) && !s.attempt, // dikirim ulang admin lewat tombol Resend
+  resends: s.resends || 0, // berapa kali baris ini dilanjutkan (kirim ulang otomatis / Resend)
+  attempt: s.attempt || 0, // kirim ulang otomatis sejak tindakan admin terakhir
+  legacyResend: Boolean(s.retryOf), // data lama: kirim ulang di baris baru
+  continued: Boolean(s.previous?.status), // pending yang melanjutkan baris ini: dibatalkan = kembali ke hasil sebelumnya
   createdAt: s.createdAt,
 });
 

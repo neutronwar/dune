@@ -9,7 +9,8 @@
 // masuk antrean. Kirim manual yang masih pending bisa dibatalkan.
 //
 // Hasil Partly sent (jumlah terkirimnya pasti) dikirim ulang sisanya secara otomatis, langsung berikutnya di antrean,
-// maksimal MAX_RESENDS kali dan berhenti jika kirim ulang tidak mengirim apa pun (mis. stok habis).
+// maksimal MAX_RESENDS kali dan berhenti jika kirim ulang tidak mengirim apa pun (mis. stok habis). Kirim ulang manual
+// (Resend) dan otomatis melanjutkan baris riwayat yang sama (CandySend.base), bukan membuat baris baru.
 //
 // Order candy dari user (Order dengan field candy) memakai jalur yang sama, satu per satu dari yang paling lama disetujui:
 //   waiting -> (disetujui admin, atau otomatis) queued -> sending -> done
@@ -59,6 +60,11 @@ function parse(body) {
   return { data: { recipient, itemId, amount, leaveCurrent: cane && bool(body.leaveCurrent), leaveAfter: cane && bool(body.leaveAfter) } };
 }
 
+// Jumlah yang dikirim pada putaran ini (baris yang dilanjutkan sudah mengirim base sebelumnya)
+const want = (doc) => doc.amount - (doc.base || 0);
+// Cocokkan pengiriman dengan jumlah per putaran dari launcher (requested)
+const wanted = (requested) => ({ $expr: { $eq: [{ $subtract: ['$amount', { $ifNull: ['$base', 0] }] }, requested] } });
+
 function outcomeOf(data, amount) {
   if (!data || typeof data !== 'object' || data.ok === false || !Number.isFinite(data.sent)) {
     return { status: 'unknown', error: `The server sent an unexpected reply. ${CHECK_FIRST}` };
@@ -97,7 +103,7 @@ async function follow(server, doc) {
       return { status: 'unknown', error: `No reply from the server for ${LOST_AFTER_MS / 60000} minutes (${err.message.replace(/\.$/, '')}). ${CHECK_FIRST}` };
     }
     if (!last || String(last.id) !== doc.remoteId) return { status: 'unknown', error: `The server sent an unexpected status reply. ${CHECK_FIRST}` };
-    if (last.stage === 'finished') return outcomeOf(last, doc.amount);
+    if (last.stage === 'finished') return outcomeOf(last, want(doc));
     if (last.stage === 'failed') {
       // 4xx (mis. 422: stok kurang) = ditolak sebelum ada yang dikirim
       if (last.errorStatus >= 400 && last.errorStatus < 500) return { status: 'rejected', sent: 0, error: String(last.error || 'Rejected by the server.') };
@@ -114,11 +120,11 @@ async function request(server, doc) {
   try {
     const data = await serverApi.candySend(server, {
       name: doc.recipient,
-      amount: doc.amount,
+      amount: want(doc),
       itemId: doc.itemId,
       ...(doc.itemId === 840 ? { leaveCurrent: doc.leaveCurrent, leaveAfter: doc.leaveAfter } : {}),
     });
-    if (!data?.accepted) return outcomeOf(data, doc.amount); // launcher lama: balasannya sudah hasil akhir
+    if (!data?.accepted) return outcomeOf(data, want(doc)); // launcher lama: balasannya sudah hasil akhir
     const id = String(data.last?.id ?? '').slice(0, 100);
     if (!id) return { status: 'unknown', error: `The server accepted the send but gave no id to follow it. ${CHECK_FIRST}` };
     doc.remoteId = id;
@@ -144,7 +150,7 @@ const SEE_HISTORY = 'See the send history for the reason.';
 async function noteProgress({ recipient, itemId, requested, sent }) {
   if (!recipient || !CandySend.ITEMS[itemId] || !Number.isFinite(requested) || !(sent >= 0)) return null;
   return CandySend.findOneAndUpdate(
-    { status: 'sending', recipient, itemId, amount: requested },
+    { status: 'sending', recipient, itemId, ...wanted(requested) },
     { $max: { progress: Math.min(sent, requested) } },
     { returnDocument: 'after' }
   );
@@ -163,7 +169,7 @@ const withReason = (text, reason) => (reason && !String(text).includes(reason) ?
 async function noteFailure({ recipient, itemId, requested, sent, reason }) {
   if (!recipient || !CandySend.ITEMS[itemId] || !Number.isFinite(requested)) return null;
   const why = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 500);
-  const match = { recipient, itemId, amount: requested };
+  const match = { recipient, itemId, ...wanted(requested) };
   const running = { ...(why ? { $set: { reason: why } } : {}), ...(sent >= 0 ? { $max: { progress: Math.min(sent, requested) } } : {}) };
   let send = Object.keys(running).length
     ? await CandySend.findOneAndUpdate({ ...match, status: 'sending' }, running, { returnDocument: 'after' })
@@ -182,30 +188,43 @@ async function noteFailure({ recipient, itemId, requested, sent, reason }) {
 // Alasan gagal dari launcher yang sudah diterima untuk pengiriman ini (webhook candy_send_failed)
 const reasonOf = async (doc) => (await CandySend.findById(doc._id).select('reason').lean())?.reason || '';
 
-// Simpan hasil di riwayat
+// Simpan hasil di riwayat. result.sent = jumlah putaran ini; yang disimpan = total semua putaran (base + putaran ini).
 async function finish(doc, result) {
   const { temporary, ...saved } = result;
+  const base = doc.base || 0;
+  if (Number.isFinite(saved.sent)) saved.sent += base;
+  // Putaran lanjutan yang ditolak: yang terkirim sebelumnya tetap ada
+  if (base > 0 && saved.status === 'rejected') saved.status = 'partial';
   // Yang hanya perlu menunggu dicoba lagi tiap QUEUE_EVERY_MS: order tidak dicatat di riwayat, kirim manual kembali
   // ke antrean di posisinya semula
   if (temporary && doc.order) await CandySend.deleteOne({ _id: doc._id });
   else if (temporary) await CandySend.updateOne({ _id: doc._id }, { $set: { status: 'pending', error: `${WAITING}: ${saved.error}` } });
-  else await CandySend.updateOne({ _id: doc._id }, { $set: { ...saved, finishedAt: new Date() } });
-  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: ${result.status} (${result.sent ?? '?'}/${doc.amount})${result.error ? ` - ${result.error}` : ''}`);
-  if (!doc.order && resendable(result, doc.attempt || 0)) await resendRest(doc, result.sent);
+  else if (!doc.order && resendable(result, doc.attempt || 0)) await continueRest(doc, saved);
+  else await CandySend.updateOne({ _id: doc._id }, { $set: { ...saved, finishedAt: new Date(), previous: null } });
+  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: ${result.status} (${result.sent ?? '?'}/${want(doc)}${base ? `, ${saved.sent ?? '?'}/${doc.amount} in total` : ''})${result.error ? ` - ${result.error}` : ''}`);
   return result;
 }
 
 // Partly sent dengan jumlah pasti dan masih ada yang terkirim: sisanya boleh dikirim ulang otomatis
 const resendable = (result, done) => result.status === 'partial' && result.sent > 0 && done < MAX_RESENDS;
 
-// Kirim manual: sisanya masuk antrean sebagai kiriman baru, di posisi kiriman asalnya
-async function resendRest(doc, sent) {
-  const rest = doc.amount - sent;
-  const again = await CandySend.create({
-    recipient: doc.recipient, itemId: doc.itemId, amount: rest, leaveCurrent: doc.leaveCurrent, leaveAfter: doc.leaveAfter,
-    status: 'pending', sentBy: doc.sentBy, queuedAt: doc.queuedAt || doc.createdAt, attempt: (doc.attempt || 0) + 1, retryOf: doc._id,
+// Kirim manual Partly sent: baris yang sama kembali ke antrean dengan sisanya, di posisi semula (langsung berikutnya)
+async function continueRest(doc, saved) {
+  const attempt = (doc.attempt || 0) + 1;
+  await CandySend.updateOne({ _id: doc._id }, {
+    $set: {
+      ...saved,
+      status: 'pending',
+      base: saved.sent,
+      attempt,
+      remoteId: '',
+      progress: null,
+      error: `Partly sent: ${fmt(saved.sent)} of ${fmt(doc.amount)}. Sending the rest again (${attempt}/${MAX_RESENDS}).`,
+      previous: { status: 'partial', sent: saved.sent, amount: doc.amount, base: doc.base || 0, recipient: doc.recipient, error: '', finishedAt: new Date() },
+    },
+    $inc: { resends: 1 },
   });
-  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: the rest (${fmt(rest)}) is sent again, resend ${again.attempt}/${MAX_RESENDS}`);
+  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: the rest (${fmt(doc.amount - saved.sent)}) is sent again, resend ${attempt}/${MAX_RESENDS}`);
 }
 
 // Catat pengiriman baru; null jika masih ada pengiriman yang berjalan (dijaga index unik)
@@ -226,10 +245,23 @@ async function send(data, user) {
   return doc;
 }
 
-/** Batalkan kirim manual yang belum mulai. false jika sudah mulai dikirim (atau tidak ada). */
+/**
+ * Batalkan kirim manual yang belum mulai. Kiriman baru dihapus; kirim ulang yang melanjutkan baris lama dikembalikan
+ * ke hasil sebelumnya. false jika sudah mulai dikirim (atau tidak ada).
+ */
 async function cancel(id) {
-  const { deletedCount } = await CandySend.deleteOne({ _id: id, status: 'pending', order: null });
-  return deletedCount > 0;
+  const doc = await CandySend.findOne({ _id: id, status: 'pending', order: null });
+  if (!doc) return false;
+  const p = doc.previous;
+  if (!p?.status) return (await CandySend.deleteOne({ _id: id, status: 'pending' })).deletedCount > 0;
+  const { matchedCount } = await CandySend.updateOne({ _id: id, status: 'pending' }, {
+    $set: {
+      status: p.status, sent: p.sent ?? null, amount: p.amount, base: p.base || 0, recipient: p.recipient,
+      error: p.error || 'Resend cancelled.', finishedAt: p.finishedAt || new Date(), previous: null,
+    },
+    $inc: { resends: -1 },
+  });
+  return matchedCount > 0;
 }
 
 /** Ganti nickname kirim manual yang belum mulai. false jika sudah mulai dikirim (atau tidak ada). */
@@ -241,18 +273,43 @@ async function rename(id, recipient) {
 // Kirim manual yang sudah selesai tapi tidak lengkap: boleh dikirim ulang lewat tombol Resend
 const RESENDABLE = ['partial', 'stopped', 'uncertain', 'unknown', 'rejected'];
 
+// Jumlah yang pasti sudah terkirim (null = tidak pasti: Uncertain / Unknown)
+const knownSent = (s) => (s.sent !== null && !['uncertain', 'unknown'].includes(s.status) ? s.sent : null);
+
 /**
- * Kirim ulang kirim manual (Resend): kiriman baru di akhir antrean dengan jenis candy & pilihan guild yang sama,
- * nickname dan jumlah dari admin. null jika kiriman asal tidak bisa dikirim ulang.
+ * Kirim ulang kirim manual (Resend): baris yang sama kembali ke akhir antrean dan melanjutkan pengirimannya, dengan
+ * nickname dan jumlah (yang dikirim sekarang) dari admin; jenis candy & pilihan guild tetap. Total tujuan = yang pasti
+ * sudah terkirim + jumlah ini; jika jumlah terkirim tidak pasti, jumlah ini dianggap kekurangannya.
+ * null jika kiriman ini tidak bisa (lagi) dikirim ulang.
  */
 async function resend(id, { recipient, amount }, user) {
   const source = await CandySend.findOne({ _id: id, order: null, status: { $in: RESENDABLE } });
   if (!source) return null;
-  const doc = await CandySend.create({
-    recipient, itemId: source.itemId, amount, leaveCurrent: source.leaveCurrent, leaveAfter: source.leaveAfter,
-    status: 'pending', sentBy: user._id, retryOf: source._id,
-  });
-  log(`${CandySend.ITEMS[doc.itemId]} to ${recipient}: resend of ${source._id} queued (${fmt(amount)})`);
+  const known = knownSent(source);
+  const base = known ?? Math.max(0, source.amount - amount);
+  const doc = await CandySend.findOneAndUpdate({ _id: id, status: source.status, finishedAt: source.finishedAt }, {
+    $set: {
+      status: 'pending',
+      recipient,
+      amount: base + amount,
+      base,
+      sent: base,
+      attempt: 0,
+      remoteId: '',
+      progress: null,
+      error: '',
+      reason: '',
+      failures: 0,
+      accountErrors: [],
+      sentBy: user._id,
+      queuedAt: new Date(),
+      finishedAt: null,
+      previous: { status: source.status, sent: source.sent, amount: source.amount, base: source.base || 0, recipient: source.recipient, error: source.error, finishedAt: source.finishedAt },
+    },
+    $inc: { resends: 1 },
+  }, { returnDocument: 'after' });
+  if (!doc) return null;
+  log(`${CandySend.ITEMS[doc.itemId]} to ${recipient}: resend queued (${fmt(amount)}, ${fmt(doc.amount)} in total)`);
   pump();
   return doc;
 }
@@ -458,7 +515,7 @@ async function sendOrder(server) {
 async function sendManual(server, id) {
   let doc;
   try {
-    doc = await CandySend.findOneAndUpdate({ _id: id, status: 'pending' }, { $set: { status: 'sending', error: '' } }, { returnDocument: 'after' });
+    doc = await CandySend.findOneAndUpdate({ _id: id, status: 'pending' }, { $set: { status: 'sending', error: '', remoteId: '', progress: null } }, { returnDocument: 'after' });
   } catch (err) {
     if (err.code === 11000) return true; // ada pengiriman lain yang berjalan
     throw err;

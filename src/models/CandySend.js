@@ -32,8 +32,14 @@ const candySendSchema = new mongoose.Schema(
     sentBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     // Urutan di antrean; kirim ulang sisa memakai waktu kiriman asalnya supaya langsung dikirim berikutnya
     queuedAt: { type: Date, default: Date.now },
-    attempt: { type: Number, default: 0 }, // 0 = kiriman asli, 1.. = kirim ulang otomatis sisa dari hasil Partly sent
-    retryOf: { type: mongoose.Schema.Types.ObjectId, ref: 'CandySend', default: null },
+    // Kirim ulang (otomatis setelah Partly sent, atau tombol Resend) melanjutkan baris yang sama: amount = total tujuan,
+    // base = yang sudah terkirim sebelum putaran ini, jadi putaran ini mengirim amount - base; sent = total semua putaran.
+    base: { type: Number, default: 0 },
+    resends: { type: Number, default: 0 }, // berapa kali baris ini dilanjutkan
+    attempt: { type: Number, default: 0 }, // kirim ulang otomatis sejak tindakan admin terakhir (batas MAX_RESENDS)
+    // Hasil sebelum kirim ulang yang masih pending, dikembalikan jika dibatalkan
+    previous: { type: mongoose.Schema.Types.Mixed, default: null },
+    retryOf: { type: mongoose.Schema.Types.ObjectId, ref: 'CandySend', default: null }, // data lama: kirim ulang di baris baru
     finishedAt: { type: Date, default: null },
   },
   { timestamps: true }
