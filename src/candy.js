@@ -335,9 +335,45 @@ async function approve(id, admin) {
 }
 
 // Tolak order yang belum mulai dikirim: jadi Cancelled dan tidak ditagih
-// Ganti nickname order yang belum dikirim / berhenti (bukan yang sedang dikirim atau sudah selesai)
-const renameOrder = (order, recipient) =>
-  change(order._id, ['waiting', 'queued', 'review'], { 'candy.recipient': recipient, code: `${CandySend.ITEMS[order.candy.itemId]} ${order.candy.amount} → ${recipient}` });
+const EDITABLE = ['waiting', 'queued', 'review']; // belum dikirim atau berhenti (bukan yang sedang dikirim / selesai)
+
+/**
+ * Edit order dari admin: nickname, jumlah dan jenis candy (body: name, amount, itemId). Tagihan dihitung ulang dengan
+ * harga order (jenis candy lain: harga user saat ini untuk jenis itu) selama belum dibayar; jika sudah dibayar / sedang
+ * dalam pembayaran harganya tetap (locked). Jumlah harus lebih dari yang sudah terkirim, dan jenis candy hanya bisa
+ * diganti selama belum ada yang terkirim.
+ * Mengembalikan { error }, { order, repriced, locked }, atau null jika order sudah berubah.
+ */
+async function editOrder(order, body, owner) {
+  const c = order.candy;
+  const { data, error } = parse({ name: body.name, amount: body.amount, itemId: body.itemId ?? c.itemId });
+  if (error) return { error };
+  if (!EDITABLE.includes(c.state)) return null;
+  if (data.amount <= c.sent) return { error: `${fmt(c.sent)} was already sent, so the amount must be more than that. To stop here, resolve the order instead.` };
+  let { unitPrice } = c;
+  if (data.itemId !== c.itemId) {
+    if (c.sent) return { error: 'Part of this order was already sent, so the candy type can no longer change.' };
+    if (!owner) return { error: 'The user of this order no longer exists, so there is no price for another candy type.' };
+    if (normCurrency(owner.currency) !== order.currency) return { error: 'The user\'s billing currency changed since this order, so the candy type cannot change. Reject it and let the user order again.' };
+    unitPrice = candyPricesOf(owner)[PRICE_KEY[data.itemId]];
+    if (unitPrice === null) return { error: `No ${CandySend.ITEMS[data.itemId]} price is set for this user.` };
+  }
+  const set = {
+    'candy.recipient': data.recipient,
+    'candy.amount': data.amount,
+    'candy.itemId': data.itemId,
+    'candy.unitPrice': unitPrice,
+    code: `${CandySend.ITEMS[data.itemId]} ${data.amount} → ${data.recipient}`,
+  };
+  const guard = { 'candy.sent': c.sent }; // jumlah terkirim tidak berubah sejak dibaca
+  const price = candyTotal(data.amount, unitPrice, order.currency);
+  if (price !== order.price) {
+    const repriced = await change(order._id, [c.state], { ...set, price }, { ...guard, paymentStatus: 'unpaid' });
+    if (repriced) return { order: repriced, repriced: true, locked: false };
+  }
+  const saved = await change(order._id, [c.state], set, guard);
+  return saved && { order: saved, repriced: false, locked: price !== order.price };
+}
 
 const reject = (id, note) =>
   change(id, ['waiting', 'queued'], { status: 'cancelled', closedAt: new Date(), 'candy.state': 'done', 'candy.error': '', 'candy.note': note }, { 'candy.sent': 0 });
@@ -498,4 +534,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, parseName, send, cancel, rename, resend, renameOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, parseName, send, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

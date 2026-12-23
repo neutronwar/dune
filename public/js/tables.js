@@ -1833,6 +1833,7 @@
 
   const adminCandy = document.querySelector('table[data-table="admin-candy"]');
   if (adminCandy) {
+    const MAX_CANDY = 1000000; // MAX_AMOUNT di src/candy.js
     const filter = document.querySelector('[data-candy-filter]');
     const todo = document.querySelector('[data-candy-todo]');
     const STATE = {
@@ -1875,8 +1876,8 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (v, t, o) => {
             const no = `<button type="button" class="btn btn-sm btn-ghost" data-candy-act="reject" data-id="${esc(o.id)}">Reject</button>`;
-            // Nickname bisa diganti selama order belum dikirim atau berhenti
-            const edit = `<button type="button" class="btn btn-sm" data-candy-act="rename" data-id="${esc(o.id)}">Edit</button>`;
+            // Nickname, jumlah & jenis candy bisa diubah selama order belum dikirim atau berhenti
+            const edit = `<button type="button" class="btn btn-sm" data-candy-act="edit" data-id="${esc(o.id)}">Edit</button>`;
             if (o.state === 'waiting') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="approve" data-id="${esc(o.id)}">Send</button> ${edit} ${no}`;
             if (o.state === 'queued') return o.sent ? edit : `${edit} ${no}`;
             if (o.state === 'review') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="resolve" data-id="${esc(o.id)}">Resolve</button> ${edit}`;
@@ -1937,16 +1938,25 @@
         ['Bill', `${money(o.price, o.currency)} · ${PAYMENT_LABEL[o.paymentStatus]}`],
       ];
       let body;
-      if (act === 'rename') {
+      if (act === 'edit') {
+        const bill = o.paymentStatus === 'unpaid'
+          ? `The bill is recalculated at ${money(o.unitPrice, o.currency)} per 1,000 (another candy type: the user's price for it).`
+          : 'This order is already paid or is in a payment, so its bill will not change.';
         const v = await confirmUI({
-          title: 'Edit nickname',
-          message: o.sent ? `${count(o.sent)} of ${count(o.amount)} was already sent to ${o.recipient}. The rest goes to the new nickname.` : 'The candy is sent to the new nickname.',
-          details: details.filter(([k]) => k !== 'Recipient'),
-          fields: [{ name: 'name', label: 'Recipient nickname', value: o.recipient, maxlength: 13, required: true, hint: 'Must match the in-game nickname exactly.' }],
+          title: 'Edit order',
+          message: `${o.sent ? `${count(o.sent)} of ${count(o.amount)} was already sent to ${o.recipient}: the amount must stay above that, and only the rest goes to a new nickname. ` : ''}${bill}`,
+          details: details.filter(([k]) => k === 'User' || k === 'Bill'),
+          fields: [
+            { name: 'name', label: 'Recipient nickname', value: o.recipient, maxlength: 13, required: true, hint: 'Must match the in-game nickname exactly.' },
+            ...(o.items.length > 1 ? [{ name: 'itemId', label: 'Candy', type: 'select', options: o.items, value: o.itemId }] : []),
+            { name: 'amount', label: 'Amount', type: 'number', value: o.amount, min: o.sent + 1, max: MAX_CANDY, step: 1, required: true, inputmode: 'numeric' },
+          ],
           okText: 'Save',
         });
-        if (!v || v.name === o.recipient) return;
-        body = { name: v.name };
+        if (!v) return;
+        const itemId = Number(v.itemId ?? o.itemId);
+        if (v.name === o.recipient && v.amount === o.amount && itemId === o.itemId) return;
+        body = { name: v.name, amount: v.amount, itemId };
       } else if (act === 'approve') {
         if (!(await confirmUI({ title: 'Send this order?', message: 'The candy is sent to this player and cannot be taken back.', details, okText: 'Send' }))) return;
       } else {

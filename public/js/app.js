@@ -91,11 +91,20 @@ window.uiConfirm = (() => {
       const span = document.createElement('span');
       span.className = 'ui-dialog-label';
       span.textContent = f.label || '';
-      const el = document.createElement(f.type === 'textarea' ? 'textarea' : 'input');
+      const el = document.createElement(['textarea', 'select'].includes(f.type) ? f.type : 'input');
       el.name = f.name;
       el.className = f.type === 'textarea' ? 'ui-dialog-input' : '';
-      if (f.type !== 'textarea') el.type = f.type || 'text';
+      if (!['textarea', 'select'].includes(f.type)) el.type = f.type || 'text';
       if (f.type === 'textarea') el.rows = 2;
+      // Pilihan: options = [[value, teks], ...]
+      if (f.type === 'select') {
+        el.append(...(f.options || []).map(([value, text]) => {
+          const opt = document.createElement('option');
+          opt.value = value;
+          opt.textContent = text;
+          return opt;
+        }));
+      }
       ['min', 'max', 'step', 'placeholder', 'maxLength'].forEach((k) => { if (f[k] !== undefined) el[k] = f[k]; });
       if (f.maxlength) el.maxLength = f.maxlength;
       if (f.required) el.required = true;

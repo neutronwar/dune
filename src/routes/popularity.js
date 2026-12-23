@@ -11,7 +11,7 @@ const CandySend = require('../models/CandySend');
 const candy = require('../candy');
 const serverApi = require('../serverApi');
 const { escapeRegex } = require('../utils/helpers');
-const { formatMoney } = require('../utils/money');
+const { formatMoney, candyPricesOf, normCurrency } = require('../utils/money');
 
 const router = express.Router();
 const NO_SERVER = 'The server is not set up yet. Fill it in on the Settings page.';
@@ -141,11 +141,21 @@ router.post('/options', async (req, res) => {
   res.redirect('/admin/popularity');
 });
 
+// Jenis candy yang bisa dipilih saat edit order: jenis order itu, plus jenis lain yang harganya diatur untuk user-nya
+// (dalam mata uang order) selama belum ada yang terkirim
+function itemChoices(o) {
+  const prices = o.user?.name && normCurrency(o.user.currency) === o.currency ? candyPricesOf(o.user) : {};
+  return Object.keys(CandySend.ITEMS).map(Number)
+    .filter((id) => id === o.candy.itemId || (!o.candy.sent && prices[candy.PRICE_KEY[id]] != null));
+}
+
 const orderRow = (o) => ({
   id: String(o._id),
   createdAt: o.createdAt,
   user: o.user?.name ? { name: o.user.name, username: o.user.username } : null,
   recipient: o.candy.recipient,
+  itemId: o.candy.itemId,
+  items: itemChoices(o).map((id) => [id, CandySend.ITEMS[id]]),
   candy: CandySend.ITEMS[o.candy.itemId],
   amount: o.candy.amount,
   sent: o.candy.sent,
@@ -178,7 +188,7 @@ router.get('/api/orders', async (req, res) => {
   const [recordsTotal, recordsFiltered, orders, waiting, review] = await Promise.all([
     Order.countDocuments(base),
     Order.countDocuments(filter),
-    Order.find(filter).sort({ createdAt: req.query.dir === 'asc' ? 1 : -1, _id: -1 }).skip(start).limit(length).populate('user', 'name username'),
+    Order.find(filter).sort({ createdAt: req.query.dir === 'asc' ? 1 : -1, _id: -1 }).skip(start).limit(length).populate('user', 'name username currency candyPrices'),
     Order.countDocuments({ 'candy.state': 'waiting' }),
     Order.countDocuments({ 'candy.state': 'review' }),
   ]);
@@ -203,11 +213,16 @@ router.post('/orders/:id/approve', async (req, res) => {
 });
 
 // Ganti nickname order yang belum dikirim atau berhenti (Awaiting approval / Queued / Needs review)
-router.post('/orders/:id/rename', async (req, res) => {
-  const { recipient, error } = candy.parseName(req.body.name);
-  if (error) return res.status(422).json({ ok: false, error });
-  if (!(await candy.renameOrder(req.order, recipient))) return res.status(409).json({ ok: false, error: CHANGED });
-  res.json({ ok: true, message: `Nickname changed to ${recipient}.` });
+// Edit order yang belum dikirim atau berhenti (Awaiting approval / Queued / Needs review): nickname, jumlah, jenis candy
+router.post('/orders/:id/edit', async (req, res) => {
+  const owner = await User.findById(req.order.user).select('currency candyPrices');
+  const done = await candy.editOrder(req.order, req.body, owner);
+  if (!done) return res.status(409).json({ ok: false, error: CHANGED });
+  if (done.error) return res.status(422).json({ ok: false, error: done.error });
+  let message = 'Order updated.';
+  if (done.repriced) message += ` The bill is now ${formatMoney(done.order.price, done.order.currency)}.`;
+  else if (done.locked) message += ' It was already paid or is in a payment, so its bill did not change: settle the difference with the user yourself.';
+  res.json({ ok: true, message });
 });
 
 router.post('/orders/:id/reject', async (req, res) => {
