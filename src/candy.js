@@ -4,6 +4,10 @@
 // memutusnya setelah 100 detik: HTTP 524). Launcher lama yang baru menjawab setelah selesai tetap didukung.
 // Tidak pernah dikirim ulang otomatis: jika hasilnya tidak pasti, candy bisa terkirim dua kali.
 //
+// Server hanya bisa menjalankan satu pengiriman. Kirim manual dari admin langsung masuk antrean (CandySend pending), jadi
+// admin bisa mengirim beberapa sekaligus; antrean dikirim satu per satu bersama order candy, urut dari yang paling lama
+// masuk antrean. Kirim manual yang masih pending bisa dibatalkan.
+//
 // Order candy dari user (Order dengan field candy) memakai jalur yang sama, satu per satu dari yang paling lama disetujui:
 //   waiting -> (disetujui admin, atau otomatis) queued -> sending -> done
 // Hasil selain "semua terkirim" berhenti di review sampai admin memutuskan. Satu-satunya yang dicoba lagi sendiri adalah
@@ -118,6 +122,7 @@ async function request(server, doc) {
 }
 
 const run = async (server, doc) => finish(doc, await request(server, doc));
+const WAITING = 'Waiting for the server';
 
 /**
  * Webhook candy_sent / candy_send_finished dari launcher: naikkan progres pengiriman yang sedang berjalan
@@ -136,8 +141,10 @@ async function noteProgress({ recipient, itemId, requested, sent }) {
 // Simpan hasil di riwayat
 async function finish(doc, result) {
   const { temporary, ...saved } = result;
-  // Order yang hanya perlu menunggu tidak dicatat di riwayat (dicoba lagi tiap QUEUE_EVERY_MS)
+  // Yang hanya perlu menunggu dicoba lagi tiap QUEUE_EVERY_MS: order tidak dicatat di riwayat, kirim manual kembali
+  // ke antrean di posisinya semula
   if (temporary && doc.order) await CandySend.deleteOne({ _id: doc._id });
+  else if (temporary) await CandySend.updateOne({ _id: doc._id }, { $set: { status: 'pending', error: `${WAITING}: ${saved.error}` } });
   else await CandySend.updateOne({ _id: doc._id }, { $set: { ...saved, finishedAt: new Date() } });
   log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: ${result.status} (${result.sent ?? '?'}/${doc.amount})${result.error ? ` - ${result.error}` : ''}`);
   return result;
@@ -154,12 +161,17 @@ async function claim(fields) {
   }
 }
 
-/** Kirim manual dari admin. Mengembalikan dokumen CandySend, atau null jika masih ada pengiriman yang berjalan. */
-async function send(server, data, user) {
-  const doc = await claim({ ...data, sentBy: user._id });
-  if (!doc) return null;
-  run(server, doc).catch((err) => log('could not save the result:', err.message)).then(pump);
+/** Kirim manual dari admin: masuk antrean dan dikirim saat gilirannya. Mengembalikan dokumen CandySend (pending). */
+async function send(data, user) {
+  const doc = await CandySend.create({ ...data, status: 'pending', sentBy: user._id });
+  pump();
   return doc;
+}
+
+/** Batalkan kirim manual yang belum mulai. false jika sudah mulai dikirim (atau tidak ada). */
+async function cancel(id) {
+  const { deletedCount } = await CandySend.deleteOne({ _id: id, status: 'pending', order: null });
+  return deletedCount > 0;
 }
 
 /* ---------------------------------- Stok ---------------------------------- */
@@ -280,7 +292,7 @@ async function settle(order, result) {
     set = { status: 'completed', closedAt: new Date(), 'candy.state': 'done', 'candy.sent': order.candy.amount, 'candy.error': '' };
   } else if (result.status === 'rejected') {
     const state = result.temporary ? 'queued' : partly ? 'review' : 'waiting';
-    set = { status: partly ? 'processing' : 'pending', 'candy.state': state, 'candy.error': `${result.temporary ? 'Waiting for the server' : 'Not sent'}: ${result.error}` };
+    set = { status: partly ? 'processing' : 'pending', 'candy.state': state, 'candy.error': `${result.temporary ? WAITING : 'Not sent'}: ${result.error}` };
   } else {
     const what = `${fmt(sent)} of ${fmt(order.candy.amount)} is known to be sent.`;
     set = { 'candy.state': 'review', 'candy.sent': Math.min(sent, order.candy.amount), 'candy.error': `${what} ${result.error || 'See the send history for the reason.'}` };
@@ -289,31 +301,57 @@ async function settle(order, result) {
   return Boolean(result.temporary);
 }
 
+// Kirim order candy berikutnya. true = berhenti dulu (server belum bisa menerima, atau ada pengiriman lain).
+async function sendOrder(server) {
+  const order = await Order.findOneAndUpdate(
+    { ...OPEN, 'candy.state': 'queued' },
+    { $set: { status: 'processing', 'candy.state': 'sending', 'candy.error': '' } },
+    { sort: { 'candy.queuedAt': 1, _id: 1 }, returnDocument: 'after' }
+  );
+  if (!order) return false;
+  let doc = null;
+  try {
+    const { leaveCurrent, leaveAfter } = await Setting.candyOrders();
+    const c = order.candy;
+    const guild = c.itemId === 840 ? { leaveCurrent, leaveAfter } : { leaveCurrent: false, leaveAfter: false };
+    doc = await claim({ order: order._id, recipient: c.recipient, itemId: c.itemId, amount: c.amount - c.sent, ...guild, sentBy: c.approvedBy });
+  } finally {
+    // Belum ada yang dikirim: kembalikan ke antrean
+    if (!doc) await change(order._id, ['sending'], { status: order.candy.sent ? 'processing' : 'pending', 'candy.state': 'queued' });
+  }
+  if (!doc) return true;
+  publishOrder('updated', order);
+  return settle(order, await run(server, doc));
+}
+
+// Kirim manual yang menunggu di antrean. true = berhenti dulu.
+async function sendManual(server, id) {
+  let doc;
+  try {
+    doc = await CandySend.findOneAndUpdate({ _id: id, status: 'pending' }, { $set: { status: 'sending', error: '' } }, { returnDocument: 'after' });
+  } catch (err) {
+    if (err.code === 11000) return true; // ada pengiriman lain yang berjalan
+    throw err;
+  }
+  if (!doc) return false; // dibatalkan sementara itu
+  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: manual send started from the queue`);
+  return Boolean((await run(server, doc)).temporary);
+}
+
 async function drain() {
   for (;;) {
     const server = await Server.current({ withKey: true });
     if (!server) return;
-    // Kirim manual sedang berjalan: pump() dipanggil lagi setelah selesai
+    // Ada pengiriman yang berjalan: pump() dipanggil lagi setelah selesai
     if (await CandySend.exists({ status: 'sending' })) return;
-    const order = await Order.findOneAndUpdate(
-      { ...OPEN, 'candy.state': 'queued' },
-      { $set: { status: 'processing', 'candy.state': 'sending', 'candy.error': '' } },
-      { sort: { 'candy.queuedAt': 1, _id: 1 }, returnDocument: 'after' }
-    );
-    if (!order) return;
-    let doc = null;
-    try {
-      const { leaveCurrent, leaveAfter } = await Setting.candyOrders();
-      const c = order.candy;
-      const guild = c.itemId === 840 ? { leaveCurrent, leaveAfter } : { leaveCurrent: false, leaveAfter: false };
-      doc = await claim({ order: order._id, recipient: c.recipient, itemId: c.itemId, amount: c.amount - c.sent, ...guild, sentBy: c.approvedBy });
-    } finally {
-      // Belum ada yang dikirim: kembalikan ke antrean
-      if (!doc) await change(order._id, ['sending'], { status: order.candy.sent ? 'processing' : 'pending', 'candy.state': 'queued' });
-    }
-    if (!doc) return;
-    publishOrder('updated', order);
-    if (await settle(order, await run(server, doc))) return;
+    // Antrean: kirim manual (pending) dan order (queued), yang paling lama masuk antrean lebih dulu
+    const [manual, order] = await Promise.all([
+      CandySend.findOne({ status: 'pending' }).sort({ createdAt: 1, _id: 1 }).select('createdAt'),
+      Order.findOne({ ...OPEN, 'candy.state': 'queued' }).sort({ 'candy.queuedAt': 1, _id: 1 }).select('candy.queuedAt'),
+    ]);
+    if (!manual && !order) return;
+    const manualFirst = manual && (!order || !(order.candy.queuedAt < manual.createdAt));
+    if (await (manualFirst ? sendManual(server, manual._id) : sendOrder(server))) return;
   }
 }
 
@@ -366,4 +404,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, send, start, noteProgress, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, send, cancel, start, noteProgress, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

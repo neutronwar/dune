@@ -77,18 +77,25 @@ router.get('/api/sends', async (req, res) => {
   res.json({ ok: true, data: sends.map(row) });
 });
 
-// Mulai kirim; hasilnya dibaca halaman lewat /api/sends
+// Masukkan ke antrean kirim (langsung dikirim jika server bebas); hasilnya dibaca halaman lewat /api/sends
 router.post('/send', async (req, res) => {
   if ((await Setting.popularityClose()).closed) {
     return res.status(403).json({ ok: false, error: 'Popularity is closed: the deadline has passed, so this send was rejected.' });
   }
   const { data, error } = candy.parse(req.body);
   if (error) return res.status(422).json({ ok: false, error });
-  const server = await Server.current({ withKey: true });
-  if (!server) return res.status(409).json({ ok: false, error: NO_SERVER });
-  const doc = await candy.send(server, data, req.user);
-  if (!doc) return res.status(409).json({ ok: false, error: 'Another candy send is still running. Wait until it finishes.' });
+  if (!(await Server.current())) return res.status(409).json({ ok: false, error: NO_SERVER });
+  const doc = await candy.send(data, req.user);
   res.status(202).json({ ok: true, id: String(doc._id) });
+});
+
+// Batalkan kirim manual yang masih menunggu di antrean
+router.post('/sends/:id/cancel', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ ok: false, error: 'Send not found.' });
+  if (!(await candy.cancel(req.params.id))) {
+    return res.status(409).json({ ok: false, error: 'This send has already started (or was removed), so it can no longer be cancelled.' });
+  }
+  res.json({ ok: true, message: 'Send cancelled. Nothing was sent.' });
 });
 
 /* ------------------------------- Order candy ------------------------------ */

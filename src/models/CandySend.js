@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 // Riwayat pengiriman candy dari menu Popularity (POST /api/candy di server), lihat src/candy.js.
 // status:
+//   pending   = kirim manual yang menunggu giliran di antrean (bisa dibatalkan admin; belum ada yang dikirim)
 //   sending   = sedang berjalan (hanya boleh ada satu, dijaga index unik di bawah)
 //   complete  = semua terkirim
 //   partial   = sebagian terkirim
@@ -9,7 +10,7 @@ const mongoose = require('mongoose');
 //   uncertain = server kehilangan sebagian balasan game: jumlah terkirim belum tentu benar
 //   rejected  = ditolak / server tidak terhubung: tidak ada yang terkirim
 //   unknown   = koneksi ke server putus di tengah jalan: hasilnya tidak diketahui
-const STATUSES = ['sending', 'complete', 'partial', 'stopped', 'uncertain', 'rejected', 'unknown'];
+const STATUSES = ['pending', 'sending', 'complete', 'partial', 'stopped', 'uncertain', 'rejected', 'unknown'];
 const ITEMS = { 840: 'Candy Cane', 841: 'Winter Gift Box' };
 
 const candySendSchema = new mongoose.Schema(
@@ -34,6 +35,7 @@ const candySendSchema = new mongoose.Schema(
 );
 
 candySendSchema.index({ createdAt: -1 });
+candySendSchema.index({ status: 1, createdAt: 1 }); // antrean pending
 candySendSchema.index({ status: 1 }, { unique: true, partialFilterExpression: { status: 'sending' } });
 
 const CandySend = mongoose.model('CandySend', candySendSchema);

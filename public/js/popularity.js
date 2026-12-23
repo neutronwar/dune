@@ -1,5 +1,6 @@
 // Menu Popularity admin: total candy dari server di Settings (dimuat ulang tiap 30 detik selama halaman terlihat),
-// form kirim candy, dan riwayat pengirimannya (dicek tiap 3 detik selama ada yang berjalan).
+// form kirim candy, dan riwayat pengirimannya (dicek tiap 3 detik selama ada yang berjalan atau menunggu di antrean).
+// Kirim candy tidak perlu menunggu yang sedang berjalan: kirimannya masuk antrean dan bisa dibatalkan selama belum mulai.
 (() => {
   const REFRESH_MS = 30000;
   const $ = (sel) => document.querySelector(sel);
@@ -49,6 +50,7 @@
   const formError = $('[data-candy-form-error]');
   const sendsBody = $('[data-candy-sends]');
   const STATUS = {
+    pending: ['Queued', 'badge-off'],
     sending: ['Sending…', 'badge-processing'],
     complete: ['Complete', 'badge-ok'],
     partial: ['Partly sent', 'badge-warn'],
@@ -75,17 +77,26 @@
   }
 
   const setFormError = (message) => { formError.textContent = message || ''; formError.hidden = !message; };
-  const isSending = () => sends.some((s) => s.status === 'sending');
+  const ACTIVE = ['pending', 'sending'];
+  const isActive = () => sends.some((s) => ACTIVE.includes(s.status));
   // Batas waktu Popularity; server juga menolak setelah waktu ini
   const closeAt = Date.parse(form.dataset.closeAt);
   const isClosed = () => Date.now() >= closeAt; // tanpa batas: NaN, selalu false
   function syncButton() {
-    const busy = posting || isSending();
-    submitBtn.disabled = busy || isClosed();
-    submitBtn.textContent = busy ? 'Sending…' : isClosed() ? 'Closed' : 'Send candy';
+    submitBtn.disabled = posting || isClosed();
+    submitBtn.textContent = posting ? 'Adding…' : isClosed() ? 'Closed' : isActive() ? 'Add to queue' : 'Send candy';
   }
   if (closeAt && !isClosed()) {
     const closeTimer = setInterval(() => { if (isClosed()) { clearInterval(closeTimer); syncButton(); } }, 5000);
+  }
+
+  // Kirim manual yang belum mulai bisa dibatalkan
+  function cancelBtn(s) {
+    if (s.status !== 'pending' || s.order) return null;
+    const btn = el('button', 'btn btn-sm btn-danger', 'Cancel');
+    btn.type = 'button';
+    btn.dataset.cancelSend = s.id;
+    return el('div', '', btn);
   }
 
   function sendRow(s) {
@@ -100,8 +111,8 @@
       cell('Time', time),
       cell('Recipient', el('strong', '', s.recipient)),
       cell('Candy', s.candy),
-      cell('Sent', `${s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)}`),
-      cell('Status', el('div', 'cell-stack', el('span', `badge ${cls}`, label), s.error ? el('div', 'small candy-note', s.error) : null, failed)),
+      cell('Sent', `${s.status === 'pending' ? '–' : s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)}`),
+      cell('Status', el('div', 'cell-stack', el('span', `badge ${cls}`, label), s.error ? el('div', 'small candy-note', s.error) : null, failed, cancelBtn(s))),
       cell('By', s.order ? `Order · ${s.by || 'automatic'}` : s.by || '–'));
   }
 
@@ -116,7 +127,7 @@
       sendsBody.replaceChildren(el('tr', '', td));
     } else if (changed) sendsBody.replaceChildren(...list.map(sendRow));
     // Baru selesai: beri tahu hasilnya dan muat ulang total
-    list.filter((s) => before.get(s.id) === 'sending' && s.status !== 'sending').forEach((s) => {
+    list.filter((s) => ACTIVE.includes(before.get(s.id)) && !ACTIVE.includes(s.status)).forEach((s) => {
       const [label] = STATUS[s.status] || [s.status];
       window.showToast?.(`${label}: ${s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)} ${s.candy} to ${s.recipient}.`, s.status === 'complete' ? 'success' : 'error');
       load();
@@ -138,7 +149,7 @@
     } catch (err) {
       setFormError(`Could not read the send history: ${err.message}`);
     }
-    if (isSending() && !document.hidden) pollTimer = setTimeout(loadSends, 3000);
+    if (isActive() && !document.hidden) pollTimer = setTimeout(loadSends, 3000);
   }
 
   const syncGuild = () => { $('[data-candy-guild]').hidden = form.elements.itemId.value !== '840'; };
@@ -154,13 +165,18 @@
     const body = new URLSearchParams({ name, amount: f.amount.value, itemId: f.itemId.value });
     if (f.leaveCurrent.checked) body.set('leaveCurrent', 'on');
     if (f.leaveAfter.checked) body.set('leaveAfter', 'on');
-    const last = sends.find((s) => s.recipient === name && String(s.itemId) === f.itemId.value);
+    const same = sends.filter((s) => s.recipient === name && String(s.itemId) === f.itemId.value);
+    const last = same.find((s) => !ACTIVE.includes(s.status));
     const risky = last && ['uncertain', 'unknown'].includes(last.status);
+    const queued = same.some((s) => ACTIVE.includes(s.status));
+    const busy = isActive();
     const ok = await window.uiConfirm({
-      title: 'Send candy?',
-      message: `${fmt(Number(f.amount.value))} ${f.itemId.selectedOptions[0].text} will be sent to ${name}. This cannot be undone.${risky ? ' The result of the last send to this player is not certain: check the balance in the game first, or the candy may be sent twice.' : ''}`,
-      tone: risky ? 'danger' : 'primary',
-      okText: 'Send',
+      title: busy ? 'Add to the send queue?' : 'Send candy?',
+      message: `${fmt(Number(f.amount.value))} ${f.itemId.selectedOptions[0].text} will be sent to ${name}${busy ? ' after the sends and orders before it in the queue' : ''}. This cannot be undone once it starts.`
+        + (queued ? ` A send of this candy to ${name} is already queued or running: check that this is not the same send.` : '')
+        + (risky ? ' The result of the last send to this player is not certain: check the balance in the game first, or the candy may be sent twice.' : ''),
+      tone: risky || queued ? 'danger' : 'primary',
+      okText: busy ? 'Add to queue' : 'Send',
     });
     if (!ok || submitBtn.disabled) return;
     posting = true;
@@ -174,6 +190,27 @@
     await loadSends();
     posting = false;
     syncButton();
+  });
+
+  sendsBody.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-cancel-send]');
+    if (!btn) return;
+    const s = sends.find((x) => x.id === btn.dataset.cancelSend);
+    const ok = await window.uiConfirm({
+      title: 'Cancel this send?',
+      message: s ? `${fmt(s.amount)} ${s.candy} to ${s.recipient} is removed from the queue. Nothing has been sent yet.` : 'This send is removed from the queue.',
+      tone: 'danger',
+      okText: 'Cancel send',
+      cancelText: 'Keep it',
+    });
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      window.showToast?.((await request(`/admin/popularity/sends/${encodeURIComponent(btn.dataset.cancelSend)}/cancel`, { method: 'POST' })).message, 'success');
+    } catch (err) {
+      window.showToast?.(err.message, 'error');
+    }
+    await loadSends();
   });
 
   let timer = null;
