@@ -722,6 +722,7 @@ select.select-sm { width: auto; padding: .35rem .6rem; font-size: .85rem; }
 .candy-total strong { font-size: 1.25rem; }
 .candy-note { max-width: 46ch; margin-top: .3rem; color: var(--muted); overflow-wrap: anywhere; }
 .candy-failures { margin-top: .3rem; }
+.candy-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .4rem; }
 .candy-failures summary { cursor: pointer; color: var(--muted); }
 .candy-failures ul { margin: .3rem 0 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
 .panel-empty { margin: 1rem 0 0; }

@@ -26,11 +26,13 @@ const row = (s) => ({
   sent: s.status === 'sending' ? s.progress : s.sent, // selama dikirim: progres dari server
   status: s.status,
   error: s.error,
+  reason: s.status === 'complete' ? '' : s.reason, // alasan gagal dari launcher (webhook candy_send_failed)
   failures: s.failures,
   accountErrors: s.accountErrors.map((e) => ({ iggId: e.iggId, error: e.error })),
   by: s.sentBy?.name || null,
   order: Boolean(s.order),
   attempt: s.attempt || 0, // > 0 = kirim ulang otomatis sisa dari Partly sent
+  resent: Boolean(s.retryOf) && !s.attempt, // dikirim ulang admin lewat tombol Resend
   createdAt: s.createdAt,
 });
 
@@ -91,12 +93,42 @@ router.post('/send', async (req, res) => {
 });
 
 // Batalkan kirim manual yang masih menunggu di antrean
-router.post('/sends/:id/cancel', async (req, res) => {
+router.use('/sends/:id', (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ ok: false, error: 'Send not found.' });
+  next();
+});
+
+router.post('/sends/:id/cancel', async (req, res) => {
   if (!(await candy.cancel(req.params.id))) {
     return res.status(409).json({ ok: false, error: 'This send has already started (or was removed), so it can no longer be cancelled.' });
   }
   res.json({ ok: true, message: 'Send cancelled. Nothing was sent.' });
+});
+
+// Ganti nickname kirim manual yang masih menunggu di antrean
+router.post('/sends/:id/edit', async (req, res) => {
+  const { recipient, error } = candy.parseName(req.body.name);
+  if (error) return res.status(422).json({ ok: false, error });
+  if (!(await candy.rename(req.params.id, recipient))) {
+    return res.status(409).json({ ok: false, error: 'This send has already started (or was removed), so its nickname can no longer be changed.' });
+  }
+  res.json({ ok: true, message: `Nickname changed to ${recipient}.` });
+});
+
+// Kirim ulang kirim manual yang tidak lengkap: nickname & jumlah dari admin, jenis candy & pilihan guild tetap.
+// Tidak ditolak batas waktu Popularity karena hanya melanjutkan kiriman yang sudah ada.
+router.post('/sends/:id/resend', async (req, res) => {
+  const source = await CandySend.findOne({ _id: req.params.id, order: null });
+  if (!source) return res.status(404).json({ ok: false, error: 'Send not found.' });
+  if (!candy.RESENDABLE.includes(source.status)) {
+    return res.status(409).json({ ok: false, error: 'Only a finished send that did not arrive in full can be resent.' });
+  }
+  const { data, error } = candy.parse({ name: req.body.name, amount: req.body.amount, itemId: source.itemId, leaveCurrent: source.leaveCurrent, leaveAfter: source.leaveAfter });
+  if (error) return res.status(422).json({ ok: false, error });
+  if (!(await Server.current())) return res.status(409).json({ ok: false, error: NO_SERVER });
+  const doc = await candy.resend(source._id, data, req.user);
+  if (!doc) return res.status(409).json({ ok: false, error: 'This send has changed in the meantime. Reload and try again.' });
+  res.status(202).json({ ok: true, id: String(doc._id), message: `Resend queued: ${data.amount.toLocaleString('en-US')} ${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}.` });
 });
 
 /* ------------------------------- Order candy ------------------------------ */
@@ -168,6 +200,14 @@ router.post('/orders/:id/approve', async (req, res) => {
   if (!(await Server.current())) return res.status(409).json({ ok: false, error: NO_SERVER });
   if (!(await candy.approve(req.order._id, req.user))) return res.status(409).json({ ok: false, error: CHANGED });
   res.json({ ok: true, message: 'Approved. The order is sent as soon as the server is free.' });
+});
+
+// Ganti nickname order yang belum dikirim atau berhenti (Awaiting approval / Queued / Needs review)
+router.post('/orders/:id/rename', async (req, res) => {
+  const { recipient, error } = candy.parseName(req.body.name);
+  if (error) return res.status(422).json({ ok: false, error });
+  if (!(await candy.renameOrder(req.order, recipient))) return res.status(409).json({ ok: false, error: CHANGED });
+  res.json({ ok: true, message: `Nickname changed to ${recipient}.` });
 });
 
 router.post('/orders/:id/reject', async (req, res) => {

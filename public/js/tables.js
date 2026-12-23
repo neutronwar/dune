@@ -428,11 +428,13 @@
       order_done: ['Order already done', 'badge-off'],
       failed: ['Game failed', 'badge-danger'],
       candy: ['Candy progress', 'badge-ok'],
+      candy_failed: ['Candy failed', 'badge-danger'],
       ignored: ['Ignored', 'badge-off'],
     };
     const resultBadge = (e) => {
       const [label, cls] = RESULT[e.result] || [e.result, 'badge-off'];
       const extra = e.resultCode ? ` <small class="muted">${esc(e.message || `code ${e.resultCode}`)}</small>`
+        : e.result === 'candy_failed' && e.message ? ` <small class="muted">${esc(e.message)}</small>`
         : e.result === 'ignored' && e.event ? ` <small class="muted">${esc(e.event)}</small>` : '';
       return `<span class="badge ${cls}">${esc(label)}</span>${extra}`;
     };
@@ -1873,9 +1875,11 @@
           data: null, orderable: false, className: 'actions dt-right',
           render: (v, t, o) => {
             const no = `<button type="button" class="btn btn-sm btn-ghost" data-candy-act="reject" data-id="${esc(o.id)}">Reject</button>`;
-            if (o.state === 'waiting') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="approve" data-id="${esc(o.id)}">Send</button> ${no}`;
-            if (o.state === 'queued') return o.sent ? '' : no;
-            if (o.state === 'review') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="resolve" data-id="${esc(o.id)}">Resolve</button>`;
+            // Nickname bisa diganti selama order belum dikirim atau berhenti
+            const edit = `<button type="button" class="btn btn-sm" data-candy-act="rename" data-id="${esc(o.id)}">Edit</button>`;
+            if (o.state === 'waiting') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="approve" data-id="${esc(o.id)}">Send</button> ${edit} ${no}`;
+            if (o.state === 'queued') return o.sent ? edit : `${edit} ${no}`;
+            if (o.state === 'review') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="resolve" data-id="${esc(o.id)}">Resolve</button> ${edit}`;
             return '';
           },
         },
@@ -1933,7 +1937,17 @@
         ['Bill', `${money(o.price, o.currency)} · ${PAYMENT_LABEL[o.paymentStatus]}`],
       ];
       let body;
-      if (act === 'approve') {
+      if (act === 'rename') {
+        const v = await confirmUI({
+          title: 'Edit nickname',
+          message: o.sent ? `${count(o.sent)} of ${count(o.amount)} was already sent to ${o.recipient}. The rest goes to the new nickname.` : 'The candy is sent to the new nickname.',
+          details: details.filter(([k]) => k !== 'Recipient'),
+          fields: [{ name: 'name', label: 'Recipient nickname', value: o.recipient, maxlength: 13, required: true, hint: 'Must match the in-game nickname exactly.' }],
+          okText: 'Save',
+        });
+        if (!v || v.name === o.recipient) return;
+        body = { name: v.name };
+      } else if (act === 'approve') {
         if (!(await confirmUI({ title: 'Send this order?', message: 'The candy is sent to this player and cannot be taken back.', details, okText: 'Send' }))) return;
       } else {
         const note = await confirmUI({ title: 'Reject this order?', message: 'Nothing is sent and the order is cancelled.', details, tone: 'danger', okText: 'Reject', input: { label: 'Reason (optional, visible to the user)', maxlength: 300 } });

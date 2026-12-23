@@ -8,8 +8,9 @@ const mongoose = require('mongoose');
 //   order_done = order sudah Selesai/Dibatalkan atau sudah mencapai target
 //   failed    = hasil game gagal (code != 0), tidak dihitung
 //   candy     = candy_sent / candy_send_finished: progres pengiriman candy yang sedang berjalan diperbarui
+//   candy_failed = candy_send_failed: pengiriman candy gagal di launcher; alasannya disimpan di pengiriman yang cocok
 //   ignored   = event selain game_result / tanpa urlCode, atau event candy tanpa pengiriman yang cocok
-const RESULTS = ['counted', 'duplicate', 'no_order', 'order_done', 'failed', 'candy', 'ignored'];
+const RESULTS = ['counted', 'duplicate', 'no_order', 'order_done', 'failed', 'candy', 'candy_failed', 'ignored'];
 const KEEP_DAYS = 30;
 const RESULT_LABEL = {
   counted: '+1 counted',
@@ -17,6 +18,7 @@ const RESULT_LABEL = {
   order_done: 'Order already done',
   failed: 'Game failed',
   candy: 'Candy progress',
+  candy_failed: 'Candy failed',
   ignored: 'Ignored',
 };
 
@@ -27,7 +29,7 @@ const webhookEventSchema = new mongoose.Schema(
     iggId: { type: String, default: '', maxlength: 50 },
     urlCode: { type: String, default: '', maxlength: 200 },
     resultCode: { type: Number, default: null }, // field "code" dari payload (0 = OK)
-    message: { type: String, default: '', maxlength: 300 },
+    message: { type: String, default: '', maxlength: 300 }, // juga "error" dari candy_send_failed
     text: { type: String, default: '', maxlength: 1000 },
     gems: { type: Number, default: null }, // gems yang didapat di game ini
     totalGems: { type: Number, default: null }, // total gems akun setelah game ini

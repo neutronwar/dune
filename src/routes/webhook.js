@@ -9,7 +9,8 @@
 // Event game_result yang berhasil (code 0) menambah progres +1 pada order yang code-nya sama dengan urlCode
 // (logika sama dengan klik "Go to link": order jadi Diproses, lalu Selesai saat mencapai target).
 // Event candy_sent / candy_send_finished (pengiriman candy, menu Popularity) memperbarui progres pengiriman yang sedang
-// berjalan, lihat candy.noteProgress.
+// berjalan, lihat candy.noteProgress. Event candy_send_failed (pengiriman gagal, mis. guild penerima tertutup) menyimpan
+// alasannya ("error") di pengiriman yang cocok, lihat candy.noteFailure.
 // Event yang dikirim ulang (server, event, iggId, urlCode, time sama) hanya dihitung sekali.
 // Tanpa session/login. Balasan selalu JSON.
 const crypto = require('crypto');
@@ -161,7 +162,7 @@ async function receive(req, res) {
       iggId,
       urlCode,
       resultCode,
-      message: str(b.message, 300),
+      message: str(b.message ?? (event === 'candy_send_failed' ? b.error : ''), 300),
       text: str(b.text, 1000),
       gems: numOrNull(b.gems),
       totalGems: numOrNull(b.totalGems),
@@ -195,6 +196,13 @@ async function receive(req, res) {
       outcome = { result: 'candy', order: null };
       candyProgress = `${send.progress}/${send.amount}`;
     }
+  } else if (event === 'candy_send_failed') {
+    // Selalu dicatat sebagai Candy failed (juga tanpa pengiriman yang cocok) supaya kegagalannya terlihat
+    const sent = numOrNull(b.sent);
+    const requested = numOrNull(b.requested);
+    const send = await candy.noteFailure({ recipient: str(b.recipient, 50), itemId: numOrNull(b.itemId), requested, sent, reason: str(b.error, 500) });
+    outcome = { result: 'candy_failed', order: null };
+    candyProgress = send ? `${send.status === 'sending' ? send.progress ?? sent : send.sent ?? sent}/${send.amount}` : sent !== null && requested !== null ? `${sent}/${requested}` : '';
   }
   const { result, order } = outcome;
   const progress = order ? `${order.clicks ?? 0}/${order.target ?? Order.DEFAULT_TARGET}` : candyProgress;

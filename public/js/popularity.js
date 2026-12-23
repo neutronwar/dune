@@ -91,13 +91,21 @@
     const closeTimer = setInterval(() => { if (isClosed()) { clearInterval(closeTimer); syncButton(); } }, 5000);
   }
 
-  // Kirim manual yang belum mulai bisa dibatalkan
-  function cancelBtn(s) {
-    if (s.status !== 'pending' || s.order) return null;
-    const btn = el('button', 'btn btn-sm btn-danger', 'Cancel');
+  // Tombol per kirim manual: yang belum mulai bisa diganti nickname-nya / dibatalkan, yang selesai tapi tidak lengkap
+  // bisa dikirim ulang (sama dengan RESENDABLE di src/candy.js)
+  const RESENDABLE = ['partial', 'stopped', 'uncertain', 'unknown', 'rejected'];
+  function actionBtn(s, act, text, cls = 'btn btn-sm') {
+    const btn = el('button', cls, text);
     btn.type = 'button';
-    btn.dataset.cancelSend = s.id;
-    return el('div', '', btn);
+    btn.dataset.sendAct = act;
+    btn.dataset.id = s.id;
+    return btn;
+  }
+  function sendActions(s) {
+    if (s.order) return null;
+    if (s.status === 'pending') return el('div', 'candy-actions', actionBtn(s, 'edit', 'Edit'), actionBtn(s, 'cancel', 'Cancel', 'btn btn-sm btn-danger'));
+    if (RESENDABLE.includes(s.status)) return el('div', 'candy-actions', actionBtn(s, 'resend', 'Resend'));
+    return null;
   }
 
   function sendRow(s) {
@@ -115,7 +123,10 @@
       cell('Sent', `${s.status === 'pending' ? '–' : s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)}`),
       cell('Status', el('div', 'cell-stack', el('span', `badge ${cls}`, label),
         s.attempt ? el('div', 'small candy-note', `Automatic resend of the rest (${s.attempt}/${RESENDS})`) : null,
-        s.error ? el('div', 'small candy-note', s.error) : null, failed, cancelBtn(s))),
+        s.resent ? el('div', 'small candy-note', 'Resent manually') : null,
+        s.error ? el('div', 'small candy-note', s.error) : null,
+        s.reason && !String(s.error).includes(s.reason) ? el('div', 'small candy-note', `Launcher: ${s.reason}`) : null,
+        failed, sendActions(s))),
       cell('By', s.order ? `Order · ${s.by || 'automatic'}` : s.by || '–'));
   }
 
@@ -195,21 +206,60 @@
     syncButton();
   });
 
-  sendsBody.addEventListener('click', async (e) => {
-    const btn = e.target.closest('[data-cancel-send]');
-    if (!btn) return;
-    const s = sends.find((x) => x.id === btn.dataset.cancelSend);
+  const sendApi = (id, act, body) => request(`/admin/popularity/sends/${encodeURIComponent(id)}/${act}`, { method: 'POST', body: body && new URLSearchParams(body) });
+  const nameField = (value) => ({ name: 'name', label: 'Recipient nickname', value, maxlength: 13, required: true, hint: 'Must match the in-game nickname exactly.' });
+
+  async function cancelSend(s) {
     const ok = await window.uiConfirm({
       title: 'Cancel this send?',
-      message: s ? `${fmt(s.amount)} ${s.candy} to ${s.recipient} is removed from the queue. Nothing has been sent yet.` : 'This send is removed from the queue.',
+      message: `${fmt(s.amount)} ${s.candy} to ${s.recipient} is removed from the queue. Nothing has been sent yet.`,
       tone: 'danger',
       okText: 'Cancel send',
       cancelText: 'Keep it',
     });
-    if (!ok) return;
+    return ok && ['cancel']; // [aksi, isian] untuk sendApi
+  }
+
+  async function editSend(s) {
+    const v = await window.uiConfirm({
+      title: 'Edit nickname',
+      message: `${fmt(s.amount)} ${s.candy} is still waiting in the queue. The new nickname is used when it is sent.`,
+      fields: [nameField(s.recipient)],
+      okText: 'Save',
+    });
+    return v && v.name !== s.recipient && ['edit', { name: v.name }];
+  }
+
+  async function resendSend(s) {
+    // Jumlah awal: sisanya jika jumlah terkirim pasti, selain itu seluruhnya (cek dulu di game)
+    const known = s.sent !== null && !['uncertain', 'unknown'].includes(s.status);
+    const rest = known && s.sent < s.amount ? s.amount - s.sent : s.amount;
+    const v = await window.uiConfirm({
+      title: 'Resend candy?',
+      message: (known ? `${fmt(s.sent)} of ${fmt(s.amount)} ${s.candy} was sent to ${s.recipient}. The rest is filled in below.`
+        : `The result of this send is not certain. Check the balance in the game first and enter only what is still missing, or candy may be sent twice.`)
+        + ' The resend goes to the end of the queue.',
+      details: [['Candy', s.candy]],
+      fields: [
+        nameField(s.recipient),
+        { name: 'amount', label: 'Amount', type: 'number', value: rest, min: 1, max: Number(form.elements.amount.max), step: 1, required: true, inputmode: 'numeric' },
+      ],
+      tone: known ? 'primary' : 'danger',
+      okText: 'Resend',
+    });
+    return v && ['resend', { name: v.name, amount: v.amount }];
+  }
+
+  const ACTIONS = { cancel: cancelSend, edit: editSend, resend: resendSend };
+  sendsBody.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-send-act]');
+    const s = btn && sends.find((x) => x.id === btn.dataset.id);
+    if (!s) return;
+    const todo = await ACTIONS[btn.dataset.sendAct](s);
+    if (!todo || btn.disabled) return;
     btn.disabled = true;
     try {
-      window.showToast?.((await request(`/admin/popularity/sends/${encodeURIComponent(btn.dataset.cancelSend)}/cancel`, { method: 'POST' })).message, 'success');
+      window.showToast?.((await sendApi(s.id, ...todo)).message, 'success');
     } catch (err) {
       window.showToast?.(err.message, 'error');
     }

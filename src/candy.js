@@ -38,13 +38,20 @@ const log = (...a) => console.log('[candy]', ...a);
 const bool = (v) => v === 'on' || v === 'true' || v === true;
 
 // Data form -> { data } atau { error }
+// Nickname penerima -> { recipient } atau { error }
+function parseName(raw) {
+  const recipient = String(raw || '').trim();
+  if (!recipient) return { error: 'Enter the recipient\'s in-game nickname.' };
+  if (Buffer.byteLength(recipient) > MAX_NAME_BYTES) return { error: `The nickname is too long (max ${MAX_NAME_BYTES} characters, fewer with special characters).` };
+  return { recipient };
+}
+
 function parse(body) {
-  const recipient = String(body.name || '').trim();
+  const { recipient, error } = parseName(body.name);
+  if (error) return { error };
   const itemId = Number(body.itemId);
   const rawAmount = String(body.amount ?? '').trim();
   const amount = /^\d+$/.test(rawAmount) ? Number(rawAmount) : NaN;
-  if (!recipient) return { error: 'Enter the recipient\'s in-game nickname.' };
-  if (Buffer.byteLength(recipient) > MAX_NAME_BYTES) return { error: `The nickname is too long (max ${MAX_NAME_BYTES} characters, fewer with special characters).` };
   if (!CandySend.ITEMS[itemId]) return { error: 'Choose Candy Cane or Winter Gift Box.' };
   if (!(amount >= 1 && amount <= MAX_AMOUNT)) return { error: 'Amount must be a whole number from 1 to 1,000,000.' };
   // Pilihan guild hanya berlaku untuk Candy Cane
@@ -127,6 +134,7 @@ async function request(server, doc) {
 
 const run = async (server, doc) => finish(doc, await request(server, doc));
 const WAITING = 'Waiting for the server';
+const SEE_HISTORY = 'See the send history for the reason.';
 
 /**
  * Webhook candy_sent / candy_send_finished dari launcher: naikkan progres pengiriman yang sedang berjalan
@@ -141,6 +149,38 @@ async function noteProgress({ recipient, itemId, requested, sent }) {
     { returnDocument: 'after' }
   );
 }
+
+const REASON_WINDOW_MS = 10 * 60 * 1000;
+const withReason = (text, reason) => (reason && !String(text).includes(reason) ? `${text} Launcher: ${reason}`.trim() : text);
+
+/**
+ * Webhook candy_send_failed dari launcher: simpan alasannya (mis. guild penerima tertutup) di pengiriman yang cocok
+ * (nickname, jenis candy, jumlah), dan naikkan progresnya. Webhook bisa datang sebelum atau sesudah hasil akhir dibaca:
+ * jika tidak ada yang berjalan, dipakai pengiriman cocok yang selesai dalam REASON_WINDOW_MS terakhir, dan alasannya juga
+ * ditambahkan ke order-nya jika order itu menunggu admin. Hasil akhir tetap dari GET /api/candy/status?id=.
+ * Mengembalikan CandySend yang cocok, atau null.
+ */
+async function noteFailure({ recipient, itemId, requested, sent, reason }) {
+  if (!recipient || !CandySend.ITEMS[itemId] || !Number.isFinite(requested)) return null;
+  const why = String(reason || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  const match = { recipient, itemId, amount: requested };
+  const running = { ...(why ? { $set: { reason: why } } : {}), ...(sent >= 0 ? { $max: { progress: Math.min(sent, requested) } } : {}) };
+  let send = Object.keys(running).length
+    ? await CandySend.findOneAndUpdate({ ...match, status: 'sending' }, running, { returnDocument: 'after' })
+    : await CandySend.findOne({ ...match, status: 'sending' });
+  if (send || !why) return send;
+  send = await CandySend.findOneAndUpdate(
+    { ...match, status: { $nin: ['pending', 'sending'] }, finishedAt: { $gte: new Date(Date.now() - REASON_WINDOW_MS) } },
+    { $set: { reason: why } },
+    { sort: { finishedAt: -1 }, returnDocument: 'after' }
+  );
+  const order = send?.order && await Order.findOne({ _id: send.order, 'candy.state': { $in: ['waiting', 'review'] } });
+  if (order) await change(order._id, [order.candy.state], { 'candy.error': withReason(order.candy.error.replace(SEE_HISTORY, '').trim(), why) });
+  return send;
+}
+
+// Alasan gagal dari launcher yang sudah diterima untuk pengiriman ini (webhook candy_send_failed)
+const reasonOf = async (doc) => (await CandySend.findById(doc._id).select('reason').lean())?.reason || '';
 
 // Simpan hasil di riwayat
 async function finish(doc, result) {
@@ -190,6 +230,31 @@ async function send(data, user) {
 async function cancel(id) {
   const { deletedCount } = await CandySend.deleteOne({ _id: id, status: 'pending', order: null });
   return deletedCount > 0;
+}
+
+/** Ganti nickname kirim manual yang belum mulai. false jika sudah mulai dikirim (atau tidak ada). */
+async function rename(id, recipient) {
+  const { matchedCount } = await CandySend.updateOne({ _id: id, status: 'pending', order: null }, { $set: { recipient } });
+  return matchedCount > 0;
+}
+
+// Kirim manual yang sudah selesai tapi tidak lengkap: boleh dikirim ulang lewat tombol Resend
+const RESENDABLE = ['partial', 'stopped', 'uncertain', 'unknown', 'rejected'];
+
+/**
+ * Kirim ulang kirim manual (Resend): kiriman baru di akhir antrean dengan jenis candy & pilihan guild yang sama,
+ * nickname dan jumlah dari admin. null jika kiriman asal tidak bisa dikirim ulang.
+ */
+async function resend(id, { recipient, amount }, user) {
+  const source = await CandySend.findOne({ _id: id, order: null, status: { $in: RESENDABLE } });
+  if (!source) return null;
+  const doc = await CandySend.create({
+    recipient, itemId: source.itemId, amount, leaveCurrent: source.leaveCurrent, leaveAfter: source.leaveAfter,
+    status: 'pending', sentBy: user._id, retryOf: source._id,
+  });
+  log(`${CandySend.ITEMS[doc.itemId]} to ${recipient}: resend of ${source._id} queued (${fmt(amount)})`);
+  pump();
+  return doc;
 }
 
 /* ---------------------------------- Stok ---------------------------------- */
@@ -270,6 +335,10 @@ async function approve(id, admin) {
 }
 
 // Tolak order yang belum mulai dikirim: jadi Cancelled dan tidak ditagih
+// Ganti nickname order yang belum dikirim / berhenti (bukan yang sedang dikirim atau sudah selesai)
+const renameOrder = (order, recipient) =>
+  change(order._id, ['waiting', 'queued', 'review'], { 'candy.recipient': recipient, code: `${CandySend.ITEMS[order.candy.itemId]} ${order.candy.amount} → ${recipient}` });
+
 const reject = (id, note) =>
   change(id, ['waiting', 'queued'], { status: 'cancelled', closedAt: new Date(), 'candy.state': 'done', 'candy.error': '', 'candy.note': note }, { 'candy.sent': 0 });
 
@@ -315,10 +384,11 @@ async function settle(order, result) {
     log(`order ${order._id}: the rest (${fmt(order.candy.amount - sent)}) is sent again, resend ${resends}/${MAX_RESENDS}`);
   } else if (result.status === 'rejected') {
     const state = result.temporary ? 'queued' : partly ? 'review' : 'waiting';
-    set = { status: partly ? 'processing' : 'pending', 'candy.state': state, 'candy.error': `${result.temporary ? WAITING : 'Not sent'}: ${result.error}` };
+    set = { status: partly ? 'processing' : 'pending', 'candy.state': state, 'candy.error': withReason(`${result.temporary ? WAITING : 'Not sent'}: ${result.error}`, !result.temporary && result.reason) };
   } else {
     const what = `${fmt(sent)} of ${fmt(order.candy.amount)} is known to be sent.`;
-    set = { 'candy.state': 'review', 'candy.sent': Math.min(sent, order.candy.amount), 'candy.error': `${what} ${result.error || 'See the send history for the reason.'}` };
+    const why = result.error || (result.reason ? '' : SEE_HISTORY);
+    set = { 'candy.state': 'review', 'candy.sent': Math.min(sent, order.candy.amount), 'candy.error': withReason(`${what} ${why}`.trim(), result.reason) };
   }
   await change(order._id, ['sending'], set);
   return Boolean(result.temporary);
@@ -344,7 +414,8 @@ async function sendOrder(server) {
   }
   if (!doc) return true;
   publishOrder('updated', order);
-  return settle(order, await run(server, doc));
+  const result = await run(server, doc);
+  return settle(order, { ...result, reason: await reasonOf(doc) });
 }
 
 // Kirim manual yang menunggu di antrean. true = berhenti dulu.
@@ -402,7 +473,7 @@ async function resume(server, doc) {
   const result = await follow(server, doc).catch((err) => ({ status: 'unknown', error: `${err.message} ${CHECK_FIRST}` }));
   await finish(doc, result);
   const order = doc.order && await Order.findOne({ _id: doc.order, 'candy.state': 'sending' });
-  if (order) await settle(order, result);
+  if (order) await settle(order, { ...result, reason: await reasonOf(doc) });
 }
 
 // Saat aplikasi mulai: pengiriman yang sudah punya id di server diikuti lagi. Yang terputus sebelum diterima server
@@ -427,4 +498,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, send, cancel, start, noteProgress, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, parseName, send, cancel, rename, resend, renameOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
