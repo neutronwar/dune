@@ -29,13 +29,17 @@ const candySendSchema = new mongoose.Schema(
     progress: { type: Number, default: null }, // jumlah terkirim menurut server selama status sending
     order: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', default: null }, // null = kirim manual dari form admin
     sentBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // Urutan di antrean; kirim ulang sisa memakai waktu kiriman asalnya supaya langsung dikirim berikutnya
+    queuedAt: { type: Date, default: Date.now },
+    attempt: { type: Number, default: 0 }, // 0 = kiriman asli, 1.. = kirim ulang otomatis sisa dari hasil Partly sent
+    retryOf: { type: mongoose.Schema.Types.ObjectId, ref: 'CandySend', default: null },
     finishedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
 
 candySendSchema.index({ createdAt: -1 });
-candySendSchema.index({ status: 1, createdAt: 1 }); // antrean pending
+candySendSchema.index({ status: 1, queuedAt: 1 }); // antrean pending
 candySendSchema.index({ status: 1 }, { unique: true, partialFilterExpression: { status: 'sending' } });
 
 const CandySend = mongoose.model('CandySend', candySendSchema);

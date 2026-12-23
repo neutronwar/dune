@@ -8,6 +8,9 @@
 // admin bisa mengirim beberapa sekaligus; antrean dikirim satu per satu bersama order candy, urut dari yang paling lama
 // masuk antrean. Kirim manual yang masih pending bisa dibatalkan.
 //
+// Hasil Partly sent (jumlah terkirimnya pasti) dikirim ulang sisanya secara otomatis, langsung berikutnya di antrean,
+// maksimal MAX_RESENDS kali dan berhenti jika kirim ulang tidak mengirim apa pun (mis. stok habis).
+//
 // Order candy dari user (Order dengan field candy) memakai jalur yang sama, satu per satu dari yang paling lama disetujui:
 //   waiting -> (disetujui admin, atau otomatis) queued -> sending -> done
 // Hasil selain "semua terkirim" berhenti di review sampai admin memutuskan. Satu-satunya yang dicoba lagi sendiri adalah
@@ -24,6 +27,7 @@ const MAX_AMOUNT = 1000000;
 const MAX_NAME_BYTES = 13; // batas nickname di server (byte UTF-8)
 const CHECK_FIRST = 'Check the launcher log or the balances in the game before sending again, so candy is not sent twice.';
 const QUEUE_EVERY_MS = 30 * 1000;
+const MAX_RESENDS = 3;
 const POLL_MS = 5 * 1000; // baca progres pengiriman yang berjalan di server
 const LOST_AFTER_MS = 60 * 60 * 1000; // server tidak bisa dihubungi selama ini: hasilnya dianggap tidak diketahui
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -147,7 +151,21 @@ async function finish(doc, result) {
   else if (temporary) await CandySend.updateOne({ _id: doc._id }, { $set: { status: 'pending', error: `${WAITING}: ${saved.error}` } });
   else await CandySend.updateOne({ _id: doc._id }, { $set: { ...saved, finishedAt: new Date() } });
   log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: ${result.status} (${result.sent ?? '?'}/${doc.amount})${result.error ? ` - ${result.error}` : ''}`);
+  if (!doc.order && resendable(result, doc.attempt || 0)) await resendRest(doc, result.sent);
   return result;
+}
+
+// Partly sent dengan jumlah pasti dan masih ada yang terkirim: sisanya boleh dikirim ulang otomatis
+const resendable = (result, done) => result.status === 'partial' && result.sent > 0 && done < MAX_RESENDS;
+
+// Kirim manual: sisanya masuk antrean sebagai kiriman baru, di posisi kiriman asalnya
+async function resendRest(doc, sent) {
+  const rest = doc.amount - sent;
+  const again = await CandySend.create({
+    recipient: doc.recipient, itemId: doc.itemId, amount: rest, leaveCurrent: doc.leaveCurrent, leaveAfter: doc.leaveAfter,
+    status: 'pending', sentBy: doc.sentBy, queuedAt: doc.queuedAt || doc.createdAt, attempt: (doc.attempt || 0) + 1, retryOf: doc._id,
+  });
+  log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: the rest (${fmt(rest)}) is sent again, resend ${again.attempt}/${MAX_RESENDS}`);
 }
 
 // Catat pengiriman baru; null jika masih ada pengiriman yang berjalan (dijaga index unik)
@@ -263,7 +281,7 @@ const reject = (id, note) =>
 async function resolve(order, { arrived, resend }, admin) {
   const id = order._id;
   if (resend) {
-    const queued = await change(id, ['review'], { 'candy.state': 'queued', 'candy.queuedAt': new Date(), 'candy.approvedBy': admin._id, 'candy.sent': arrived, 'candy.error': '' });
+    const queued = await change(id, ['review'], { 'candy.state': 'queued', 'candy.queuedAt': new Date(), 'candy.approvedBy': admin._id, 'candy.sent': arrived, 'candy.resends': 0, 'candy.error': '' });
     if (queued) pump();
     return queued && { order: queued, repriced: false };
   }
@@ -290,6 +308,11 @@ async function settle(order, result) {
   let set;
   if (result.status === 'complete') {
     set = { status: 'completed', closedAt: new Date(), 'candy.state': 'done', 'candy.sent': order.candy.amount, 'candy.error': '' };
+  } else if (resendable(result, order.candy.resends || 0)) {
+    // Sisanya dikirim ulang otomatis; queuedAt tetap, jadi langsung dikirim berikutnya
+    const resends = (order.candy.resends || 0) + 1;
+    set = { 'candy.state': 'queued', 'candy.sent': sent, 'candy.resends': resends, 'candy.error': `Partly sent: ${fmt(sent)} of ${fmt(order.candy.amount)}. Sending the rest again (resend ${resends}/${MAX_RESENDS}).` };
+    log(`order ${order._id}: the rest (${fmt(order.candy.amount - sent)}) is sent again, resend ${resends}/${MAX_RESENDS}`);
   } else if (result.status === 'rejected') {
     const state = result.temporary ? 'queued' : partly ? 'review' : 'waiting';
     set = { status: partly ? 'processing' : 'pending', 'candy.state': state, 'candy.error': `${result.temporary ? WAITING : 'Not sent'}: ${result.error}` };
@@ -346,11 +369,11 @@ async function drain() {
     if (await CandySend.exists({ status: 'sending' })) return;
     // Antrean: kirim manual (pending) dan order (queued), yang paling lama masuk antrean lebih dulu
     const [manual, order] = await Promise.all([
-      CandySend.findOne({ status: 'pending' }).sort({ createdAt: 1, _id: 1 }).select('createdAt'),
+      CandySend.findOne({ status: 'pending' }).sort({ queuedAt: 1, _id: 1 }).select('queuedAt'),
       Order.findOne({ ...OPEN, 'candy.state': 'queued' }).sort({ 'candy.queuedAt': 1, _id: 1 }).select('candy.queuedAt'),
     ]);
     if (!manual && !order) return;
-    const manualFirst = manual && (!order || !(order.candy.queuedAt < manual.createdAt));
+    const manualFirst = manual && (!order || !(order.candy.queuedAt < manual.queuedAt));
     if (await (manualFirst ? sendManual(server, manual._id) : sendOrder(server))) return;
   }
 }

@@ -78,6 +78,7 @@
 
   const setFormError = (message) => { formError.textContent = message || ''; formError.hidden = !message; };
   const ACTIVE = ['pending', 'sending'];
+  const RESENDS = 3; // MAX_RESENDS di src/candy.js
   const isActive = () => sends.some((s) => ACTIVE.includes(s.status));
   // Batas waktu Popularity; server juga menolak setelah waktu ini
   const closeAt = Date.parse(form.dataset.closeAt);
@@ -112,7 +113,9 @@
       cell('Recipient', el('strong', '', s.recipient)),
       cell('Candy', s.candy),
       cell('Sent', `${s.status === 'pending' ? '–' : s.sent === null ? '?' : fmt(s.sent)} / ${fmt(s.amount)}`),
-      cell('Status', el('div', 'cell-stack', el('span', `badge ${cls}`, label), s.error ? el('div', 'small candy-note', s.error) : null, failed, cancelBtn(s))),
+      cell('Status', el('div', 'cell-stack', el('span', `badge ${cls}`, label),
+        s.attempt ? el('div', 'small candy-note', `Automatic resend of the rest (${s.attempt}/${RESENDS})`) : null,
+        s.error ? el('div', 'small candy-note', s.error) : null, failed, cancelBtn(s))),
       cell('By', s.order ? `Order · ${s.by || 'automatic'}` : s.by || '–'));
   }
 

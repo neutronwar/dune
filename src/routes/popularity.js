@@ -30,6 +30,7 @@ const row = (s) => ({
   accountErrors: s.accountErrors.map((e) => ({ iggId: e.iggId, error: e.error })),
   by: s.sentBy?.name || null,
   order: Boolean(s.order),
+  attempt: s.attempt || 0, // > 0 = kirim ulang otomatis sisa dari Partly sent
   createdAt: s.createdAt,
 });
 

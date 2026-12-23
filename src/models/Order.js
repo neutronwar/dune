@@ -43,6 +43,7 @@ const candySchema = new mongoose.Schema(
     error: { type: String, default: '' }, // khusus admin
     note: { type: String, default: '', maxlength: 300 }, // alasan penolakan, tampil ke user
     queuedAt: { type: Date, default: null },
+    resends: { type: Number, default: 0, min: 0 }, // kirim ulang otomatis sisa setelah Partly sent (lihat src/candy.js)
     approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // null = otomatis
   },
   { _id: false }

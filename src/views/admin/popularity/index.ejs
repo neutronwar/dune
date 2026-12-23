@@ -69,7 +69,7 @@
 
 <section class="card">
   <h2>Send candy manually</h2>
-  <p class="small muted">Sends are queued: you can add several at once. They are sent one by one together with candy orders, oldest first, and can be cancelled until they start.</p>
+  <p class="small muted">Sends are queued: you can add several at once. They are sent one by one together with candy orders, oldest first, and can be cancelled until they start. If a send is only partly sent, the rest is sent again automatically (up to 3 times, and it stops when a resend sends nothing).</p>
   <form class="form" data-candy-form data-close-at="<%= close.at ? close.at.toISOString() : '' %>">
     <div class="form-row form-row-3">
       <label>Recipient nickname
