@@ -45,6 +45,10 @@ const candySchema = new mongoose.Schema(
     queuedAt: { type: Date, default: null },
     resends: { type: Number, default: 0, min: 0 }, // kirim ulang otomatis sisa setelah Partly sent (lihat src/candy.js)
     approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // null = otomatis
+    createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }, // admin yang menambahkan order ini (null = user sendiri)
+    // Pilihan guild khusus order ini (dari form admin); null = pengaturan order candy di menu Popularity
+    leaveCurrent: { type: Boolean, default: null },
+    leaveAfter: { type: Boolean, default: null },
   },
   { _id: false }
 );

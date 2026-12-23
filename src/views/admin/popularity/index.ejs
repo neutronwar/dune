@@ -68,9 +68,26 @@
 </dialog>
 
 <section class="card">
-  <h2>Send candy manually</h2>
-  <p class="small muted">Sends are queued: you can add several at once. They are sent one by one together with candy orders, oldest first, and can be cancelled until they start. If a send is only partly sent, the rest is sent again automatically (up to 3 times, and it stops when a resend sends nothing).</p>
+  <h2>Add candy order</h2>
+  <p class="small muted">The order is added to the chosen user's orders and billed at their price per 1,000. It goes straight into the send queue (no approval needed) and is sent one by one with the other orders, oldest first. Follow it in <em>Candy orders</em> above.</p>
   <form class="form" data-candy-form data-close-at="<%= close.at ? close.at.toISOString() : '' %>">
+    <div class="form-row">
+      <label>Order owner
+        <select name="user" required data-candy-user>
+          <option value="">Select user…</option>
+          <% users.forEach((u) => { %>
+          <option value="<%= u.id %>" data-currency="<%= u.currency %>" data-price-840="<%= u.prices[840] ?? '' %>" data-price-841="<%= u.prices[841] ?? '' %>"><%= u.name %> (@<%= u.username %>)<%= u.role === 'admin' ? ' · admin' : '' %><%= u.id === me ? ' · me' : '' %></option>
+          <% }) %>
+        </select>
+        <small class="muted field-hint" data-candy-price>Users without a Popularity price cannot be billed: set it in the user form.</small>
+      </label>
+      <label>Payment
+        <select name="paymentStatus">
+          <option value="unpaid">Unpaid (billed to user)</option>
+          <option value="paid">Paid</option>
+        </select>
+      </label>
+    </div>
     <div class="form-row form-row-3">
       <label>Recipient nickname
         <input type="text" name="name" maxlength="13" required autocomplete="off" spellcheck="false">
@@ -88,11 +105,12 @@
       </label>
     </div>
     <div class="candy-guild" data-candy-guild>
-      <label class="check"><input type="checkbox" name="leaveCurrent"> Allow senders to leave their current guild</label>
-      <label class="check"><input type="checkbox" name="leaveAfter" checked> Leave the recipient's guild after sending</label>
+      <label class="check"><input type="checkbox" name="leaveCurrent" <%= options.leaveCurrent ? 'checked' : '' %>> Allow senders to leave their current guild</label>
+      <label class="check"><input type="checkbox" name="leaveAfter" <%= options.leaveAfter ? 'checked' : '' %>> Leave the recipient's guild after sending</label>
     </div>
+    <div class="candy-total"><span>Bill <small class="muted" data-candy-unit></small></span><strong class="money" data-candy-bill>–</strong></div>
     <div class="alert alert-error" data-candy-form-error role="alert" hidden></div>
-    <div class="form-actions"><button class="btn btn-primary" data-candy-submit>Send candy</button></div>
+    <div class="form-actions"><button class="btn btn-primary" data-candy-submit>Add order</button></div>
   </form>
 </section>
 

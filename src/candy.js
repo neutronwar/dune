@@ -4,9 +4,10 @@
 // memutusnya setelah 100 detik: HTTP 524). Launcher lama yang baru menjawab setelah selesai tetap didukung.
 // Tidak pernah dikirim ulang otomatis: jika hasilnya tidak pasti, candy bisa terkirim dua kali.
 //
-// Server hanya bisa menjalankan satu pengiriman. Kirim manual dari admin langsung masuk antrean (CandySend pending), jadi
-// admin bisa mengirim beberapa sekaligus; antrean dikirim satu per satu bersama order candy, urut dari yang paling lama
-// masuk antrean. Kirim manual yang masih pending bisa dibatalkan.
+// Server hanya bisa menjalankan satu pengiriman: antrean dikirim satu per satu, urut dari yang paling lama masuk antrean.
+// Kiriman admin dari menu Popularity adalah order untuk user yang dipilih (dengan tagihan & status bayar), lihat
+// placeOrder. Kirim manual lama tanpa order (CandySend pending) tetap dikirim lewat antrean yang sama dan bisa dibatalkan,
+// diganti nickname-nya, atau dikirim ulang dari riwayat.
 //
 // Hasil Partly sent (jumlah terkirimnya pasti) dikirim ulang sisanya secara otomatis, langsung berikutnya di antrean,
 // maksimal MAX_RESENDS kali dan berhenti jika kirim ulang tidak mengirim apa pun (mis. stok habis). Kirim ulang manual
@@ -238,13 +239,6 @@ async function claim(fields) {
   }
 }
 
-/** Kirim manual dari admin: masuk antrean dan dikirim saat gilirannya. Mengembalikan dokumen CandySend (pending). */
-async function send(data, user) {
-  const doc = await CandySend.create({ ...data, status: 'pending', sentBy: user._id });
-  pump();
-  return doc;
-}
-
 /**
  * Batalkan kirim manual yang belum mulai. Kiriman baru dihapus; kirim ulang yang melanjutkan baris lama dikembalikan
  * ke hasil sebelumnya. false jika sudah mulai dikirim (atau tidak ada).
@@ -354,23 +348,32 @@ function quote(user, data) {
   return { unitPrice, currency, total: candyTotal(data.amount, unitPrice, currency) };
 }
 
-async function placeOrder(user, data, { unitPrice, currency, total }) {
+/**
+ * Simpan order candy. Order dari user mengikuti pengaturan "kirim tanpa persetujuan"; order yang ditambahkan admin
+ * (admin) langsung masuk antrean kirim, dengan pilihan guild dari form admin dan status bayar pilihan admin (paid).
+ */
+async function placeOrder(user, data, { unitPrice, currency, total }, { admin = null, paid = false } = {}) {
   const { auto } = await Setting.candyOrders();
+  const queue = auto || admin;
+  const guild = admin && data.itemId === 840 ? { leaveCurrent: data.leaveCurrent, leaveAfter: data.leaveAfter } : {};
   const order = await Order.create({
     user: user._id,
     code: `${CandySend.ITEMS[data.itemId]} ${data.amount} → ${data.recipient}`,
     price: total,
     currency,
+    ...(paid ? { paymentStatus: 'paid', paidAt: new Date(), paidAmount: total, paidCurrency: currency } : {}),
     candy: {
       itemId: data.itemId,
       recipient: data.recipient,
       amount: data.amount,
       unitPrice,
-      ...(auto ? { state: 'queued', queuedAt: new Date() } : {}),
+      ...guild,
+      ...(admin ? { createdBy: admin._id, approvedBy: admin._id } : {}),
+      ...(queue ? { state: 'queued', queuedAt: new Date() } : {}),
     },
   });
   publishOrder('created', order);
-  if (auto) pump();
+  if (queue) pump();
   return order;
 }
 
@@ -497,9 +500,12 @@ async function sendOrder(server) {
   if (!order) return false;
   let doc = null;
   try {
-    const { leaveCurrent, leaveAfter } = await Setting.candyOrders();
+    const options = await Setting.candyOrders();
     const c = order.candy;
-    const guild = c.itemId === 840 ? { leaveCurrent, leaveAfter } : { leaveCurrent: false, leaveAfter: false };
+    // Pilihan guild order ini (order dari admin), selain itu pengaturan order candy
+    const guild = c.itemId === 840
+      ? { leaveCurrent: c.leaveCurrent ?? options.leaveCurrent, leaveAfter: c.leaveAfter ?? options.leaveAfter }
+      : { leaveCurrent: false, leaveAfter: false };
     doc = await claim({ order: order._id, recipient: c.recipient, itemId: c.itemId, amount: c.amount - c.sent, ...guild, sentBy: c.approvedBy });
   } finally {
     // Belum ada yang dikirim: kembalikan ke antrean
@@ -591,4 +597,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, parseName, send, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, parseName, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

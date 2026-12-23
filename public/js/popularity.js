@@ -1,6 +1,6 @@
 // Menu Popularity admin: total candy dari server di Settings (dimuat ulang tiap 30 detik selama halaman terlihat),
-// form kirim candy, dan riwayat pengirimannya (dicek tiap 3 detik selama ada yang berjalan atau menunggu di antrean).
-// Kirim candy tidak perlu menunggu yang sedang berjalan: kirimannya masuk antrean dan bisa dibatalkan selama belum mulai.
+// form tambah order candy untuk user yang dipilih, dan riwayat pengiriman (dicek tiap 3 detik selama ada yang berjalan atau
+// menunggu di antrean). Kirim manual lama di riwayat masih bisa dibatalkan, diganti nickname-nya, atau dikirim ulang.
 (() => {
   const REFRESH_MS = 30000;
   const $ = (sel) => document.querySelector(sel);
@@ -84,7 +84,7 @@
   const isClosed = () => Date.now() >= closeAt; // tanpa batas: NaN, selalu false
   function syncButton() {
     submitBtn.disabled = posting || isClosed();
-    submitBtn.textContent = posting ? 'Adding…' : isClosed() ? 'Closed' : isActive() ? 'Add to queue' : 'Send candy';
+    submitBtn.textContent = posting ? 'Adding…' : isClosed() ? 'Closed' : 'Add order';
   }
   if (closeAt && !isClosed()) {
     const closeTimer = setInterval(() => { if (isClosed()) { clearInterval(closeTimer); syncButton(); } }, 5000);
@@ -169,33 +169,75 @@
   form.elements.itemId.addEventListener('change', syncGuild);
   syncGuild();
 
+  /* ------------------------- Tambah order candy ------------------------- */
+
+  // Tagihan sama dengan candyTotal() di src/utils/money.js (dibulatkan ke atas sesuai desimal mata uang)
+  const CURRENCY = { IDR: { symbol: 'Rp', decimals: 0, locale: 'id-ID' }, USD: { symbol: '$', decimals: 2, locale: 'en-US' } };
+  const money = (n, cur) => {
+    const c = CURRENCY[cur] || CURRENCY.IDR;
+    return `${c.symbol}${Number(n || 0).toLocaleString(c.locale, { minimumFractionDigits: c.decimals, maximumFractionDigits: c.decimals })}`;
+  };
+  const candyTotal = (amount, unit, cur) => {
+    const f = 10 ** (CURRENCY[cur] || CURRENCY.IDR).decimals;
+    return Math.ceil(Number(((amount * unit * f) / 1000).toFixed(6))) / f;
+  };
+  // Harga pemilik order untuk jenis candy terpilih: { unit, currency } atau null
+  function priceNow() {
+    const opt = form.elements.user.selectedOptions[0];
+    if (!opt?.value) return null;
+    const raw = opt.getAttribute(`data-price-${form.elements.itemId.value}`);
+    return raw === '' || raw === null ? { unit: null, currency: opt.dataset.currency } : { unit: Number(raw), currency: opt.dataset.currency };
+  }
+  const billEl = $('[data-candy-bill]');
+  const unitEl = $('[data-candy-unit]');
+  function syncBill() {
+    const p = priceNow();
+    const amount = Number(form.elements.amount.value);
+    unitEl.textContent = !p ? '' : p.unit === null ? 'no price set for this user' : `${money(p.unit, p.currency)} per 1,000`;
+    billEl.textContent = p && p.unit !== null && amount >= 1 ? money(candyTotal(amount, p.unit, p.currency), p.currency) : '–';
+  }
+  ['user', 'itemId', 'amount'].forEach((n) => form.elements[n].addEventListener('input', syncBill));
+  form.elements.user.addEventListener('change', syncBill);
+  form.elements.itemId.addEventListener('change', syncBill);
+  syncBill();
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (submitBtn.disabled) return;
     setFormError('');
     const f = form.elements;
     const name = f.name.value.trim();
-    const body = new URLSearchParams({ name, amount: f.amount.value, itemId: f.itemId.value });
+    const p = priceNow();
+    if (p?.unit === null) {
+      setFormError(`No ${f.itemId.selectedOptions[0].text} price is set for this user. Set it in the user form first.`);
+      return;
+    }
+    const amount = Number(f.amount.value);
+    const paid = f.paymentStatus.value === 'paid';
+    const body = new URLSearchParams({ user: f.user.value, paymentStatus: f.paymentStatus.value, name, amount: f.amount.value, itemId: f.itemId.value });
     if (f.leaveCurrent.checked) body.set('leaveCurrent', 'on');
     if (f.leaveAfter.checked) body.set('leaveAfter', 'on');
     const same = sends.filter((s) => s.recipient === name && String(s.itemId) === f.itemId.value);
     const last = same.find((s) => !ACTIVE.includes(s.status));
     const risky = last && ['uncertain', 'unknown'].includes(last.status);
     const queued = same.some((s) => ACTIVE.includes(s.status));
-    const busy = isActive();
     const ok = await window.uiConfirm({
-      title: busy ? 'Add to the send queue?' : 'Send candy?',
-      message: `${fmt(Number(f.amount.value))} ${f.itemId.selectedOptions[0].text} will be sent to ${name}${busy ? ' after the sends and orders before it in the queue' : ''}. This cannot be undone once it starts.`
-        + (queued ? ` A send of this candy to ${name} is already queued or running: check that this is not the same send.` : '')
+      title: 'Add this order?',
+      message: `${fmt(amount)} ${f.itemId.selectedOptions[0].text} is sent to ${name} as soon as the server is free. This cannot be undone once it starts.`
+        + (queued ? ` A send of this candy to ${name} is already queued or running: check that this is not the same order.` : '')
         + (risky ? ' The result of the last send to this player is not certain: check the balance in the game first, or the candy may be sent twice.' : ''),
+      details: [
+        ['Owner', f.user.selectedOptions[0].text],
+        ['Bill', `${p ? money(candyTotal(amount, p.unit, p.currency), p.currency) : '–'} · ${paid ? 'Paid' : 'Unpaid'}`],
+      ],
       tone: risky || queued ? 'danger' : 'primary',
-      okText: busy ? 'Add to queue' : 'Send',
+      okText: 'Add order',
     });
     if (!ok || submitBtn.disabled) return;
     posting = true;
     syncButton();
     try {
-      await request('/admin/popularity/send', { method: 'POST', body });
+      window.showToast?.((await request('/admin/popularity/orders', { method: 'POST', body })).message, 'success');
       f.name.value = '';
     } catch (err) {
       setFormError(err.message);

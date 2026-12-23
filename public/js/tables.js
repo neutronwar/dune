@@ -1858,7 +1858,10 @@
       }),
       columns: [
         { data: 'createdAt', name: 'createdAt', render: (v) => html.stack(fmtDate(v), fmtTime(v)) },
-        { data: 'user', orderable: false, render: (u) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}`) : '<span class="muted">(deleted)</span>') },
+        {
+          data: 'user', orderable: false,
+          render: (u, t, o) => (u ? html.stack(`<strong>${esc(u.name)}</strong>`, `@${esc(u.username)}${o.byAdmin ? ' · added by admin' : ''}`) : '<span class="muted">(deleted)</span>'),
+        },
         { data: 'recipient', orderable: false, render: (v, t, o) => html.stack(`<strong>${esc(v)}</strong>`, esc(o.candy)) },
         { data: 'sent', orderable: false, render: (v, t, o) => candySent(o) },
         { data: 'price', orderable: false, render: (v, t, o) => html.stack(`<span class="money">${money(v, o.currency)}</span>`, candyPay(o)) },

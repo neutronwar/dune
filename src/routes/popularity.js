@@ -40,8 +40,21 @@ const row = (s) => ({
 });
 
 router.get('/', async (req, res) => {
+  const [users, close, options] = await Promise.all([
+    User.find().sort({ name: 1 }).select('name username role currency candyPrices'),
+    Setting.popularityClose(),
+    Setting.candyOrders(),
+  ]);
   res.render('admin/popularity/index', {
-    title: 'Popularity', maxAmount: candy.MAX_AMOUNT, close: await Setting.popularityClose(), options: await Setting.candyOrders(),
+    title: 'Popularity', maxAmount: candy.MAX_AMOUNT, close, options, me: String(req.user._id),
+    // Pilihan pemilik order di form "Add candy order", dengan harga per 1.000 untuk pratinjau tagihan
+    users: users.map((u) => {
+      const prices = candyPricesOf(u);
+      return {
+        id: String(u._id), name: u.name, username: u.username, role: u.role, currency: normCurrency(u.currency),
+        prices: Object.fromEntries(Object.entries(candy.PRICE_KEY).map(([itemId, key]) => [itemId, prices[key]])),
+      };
+    }),
   });
 });
 
@@ -84,15 +97,26 @@ router.get('/api/sends', async (req, res) => {
 });
 
 // Masukkan ke antrean kirim (langsung dikirim jika server bebas); hasilnya dibaca halaman lewat /api/sends
-router.post('/send', async (req, res) => {
+// Tambah order candy dari admin untuk user yang dipilih: ditagih dengan harga user itu, status bayar pilihan admin,
+// langsung masuk antrean kirim (tanpa persetujuan, cek stok, dan batas tagihan belum lunas).
+router.post('/orders', async (req, res) => {
   if ((await Setting.popularityClose()).closed) {
-    return res.status(403).json({ ok: false, error: 'Popularity is closed: the deadline has passed, so this send was rejected.' });
+    return res.status(403).json({ ok: false, error: 'Popularity is closed: the deadline has passed, so this order was rejected.' });
   }
+  if (!mongoose.isValidObjectId(req.body.user)) return res.status(422).json({ ok: false, error: 'Select the order owner.' });
+  const owner = await User.findById(req.body.user).select('name username currency candyPrices');
+  if (!owner) return res.status(422).json({ ok: false, error: 'User not found.' });
   const { data, error } = candy.parse(req.body);
   if (error) return res.status(422).json({ ok: false, error });
-  if (!(await Server.current())) return res.status(409).json({ ok: false, error: NO_SERVER });
-  const doc = await candy.send(data, req.user);
-  res.status(202).json({ ok: true, id: String(doc._id) });
+  const quote = candy.quote(owner, data);
+  if (!quote) return res.status(422).json({ ok: false, error: `No ${CandySend.ITEMS[data.itemId]} price is set for ${owner.name}. Set it in the user form first.` });
+  const paid = req.body.paymentStatus === 'paid';
+  const order = await candy.placeOrder(owner, data, quote, { admin: req.user, paid });
+  res.status(201).json({
+    ok: true,
+    id: String(order._id),
+    message: `Order added for ${owner.name}: ${formatMoney(quote.total, quote.currency)}, ${paid ? 'paid' : 'unpaid'}. It is sent as soon as the server is free.`,
+  });
 });
 
 // Batalkan kirim manual yang masih menunggu di antrean
@@ -155,6 +179,7 @@ function itemChoices(o) {
 const orderRow = (o) => ({
   id: String(o._id),
   createdAt: o.createdAt,
+  byAdmin: Boolean(o.candy.createdBy), // ditambahkan admin dari menu Popularity
   user: o.user?.name ? { name: o.user.name, username: o.user.username } : null,
   recipient: o.candy.recipient,
   itemId: o.candy.itemId,
