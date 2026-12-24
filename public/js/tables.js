@@ -1211,11 +1211,35 @@
     live.on((channel) => { if (['order', 'user', 'payment', 'resync'].includes(channel)) reloadAll(); });
   }
 
+  /* ------------------------ Order candy: tampilan bersama ----------------------- */
+
+  const candySent = (o) => {
+    const pct = Math.min(100, Math.round((o.sent / o.amount) * 100));
+    return `<span class="progress ${o.sent >= o.amount ? 'done' : ''}" title="Candy sent"><span class="progress-text">${count(o.sent)} / ${count(o.amount)}</span><span class="progress-bar"><span style="width:${pct}%"></span></span></span>`;
+  };
+
+  // Order batal yang belum dibayar tidak ikut ditagih
+  const candyPay = (o) => (o.status === 'cancelled' && o.paymentStatus === 'unpaid' ? '<span class="muted">Not billed</span>' : html.payBadge(o.paymentStatus));
+
+  // Status order candy untuk admin; dipakai dashboard & halaman Popularity
+  const CANDY_STATE = {
+    waiting: ['Awaiting approval', 'badge-warn'],
+    queued: ['Queued', 'badge-processing'],
+    sending: ['Sending…', 'badge-processing'],
+    review: ['Needs review', 'badge-danger'],
+  };
+  const candyBadge = (o) => {
+    // waiting + error = percobaan terakhir ditolak server, tidak ada yang terkirim
+    const [label, cls] = o.state === 'waiting' && o.error ? ['Not sent', 'badge-danger'] : CANDY_STATE[o.state] || [];
+    return label ? `<span class="badge ${cls}">${label}</span>` : html.badge(o.status);
+  };
+
   /* ---------------------------- Admin: dashboard --------------------------- */
 
   const dashOrders = document.querySelector('table[data-table="dash-orders"]');
   const dashUsers = document.querySelector('table[data-table="dash-users"]');
-  if (dashOrders && dashUsers) {
+  const dashCandy = document.querySelector('table[data-table="dash-candy"]');
+  if (dashOrders && dashUsers && dashCandy) {
     const small = { paging: false, searching: false, info: false, order: [], data: [] };
 
     const dtOrders = new DataTable(dashOrders, baseOptions(dashOrders, {
@@ -1229,6 +1253,25 @@
         { data: 'link', className: 'link-cell link-cell-sm', render: displayOnly((l) => html.link(l, 32)) },
         { data: 'clicks', render: displayOnly((c, o) => html.progress(o)) },
         { data: 'status', render: displayOnly(html.badge) },
+        {
+          data: 'closedAt', defaultContent: null, className: 'nowrap',
+          render: displayOnly((d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '<span class="muted">–</span>'), (d) => (d ? new Date(d).getTime() : 0)),
+        },
+      ],
+    }));
+
+    const dtCandy = new DataTable(dashCandy, baseOptions(dashCandy, {
+      ...small,
+      language: { ...LANG, emptyTable: 'No popularity orders yet.' },
+      columns: [
+        {
+          data: 'createdAt', className: 'nowrap',
+          render: displayOnly((d, o) => html.stack(o.user ? esc(o.user.name) : '(deleted)', `${fmtDate(d)} ${fmtTime(d)}`), (d) => new Date(d).getTime()),
+        },
+        { data: 'recipient', render: displayOnly((v, o) => html.stack(`<strong>${esc(v)}</strong>`, esc(o.candy))) },
+        { data: 'sent', render: displayOnly((v, o) => candySent(o)) },
+        { data: 'price', render: displayOnly((v, o) => html.stack(`<span class="money">${money(v, o.currency)}</span>`, candyPay(o))) },
+        { data: 'state', render: displayOnly((v, o) => candyBadge(o)) },
         {
           data: 'closedAt', defaultContent: null, className: 'nowrap',
           render: displayOnly((d) => (d ? html.stack(fmtDate(d), fmtTime(d)) : '<span class="muted">–</span>'), (d) => (d ? new Date(d).getTime() : 0)),
@@ -1254,6 +1297,7 @@
           })
         );
         dtOrders.clear().rows.add(d.recentOrders).draw(false);
+        dtCandy.clear().rows.add(d.recentCandy).draw(false);
         dtUsers.clear().rows.add(d.recentUsers).draw(false);
       } catch (err) { toast(err.message, 'error'); }
     };
@@ -1736,14 +1780,6 @@
 
   /* ----------------------------- User: order candy ---------------------------- */
 
-  const candySent = (o) => {
-    const pct = Math.min(100, Math.round((o.sent / o.amount) * 100));
-    return `<span class="progress ${o.sent >= o.amount ? 'done' : ''}" title="Candy sent"><span class="progress-text">${count(o.sent)} / ${count(o.amount)}</span><span class="progress-bar"><span style="width:${pct}%"></span></span></span>`;
-  };
-
-  // Order batal yang belum dibayar tidak ikut ditagih
-  const candyPay = (o) => (o.status === 'cancelled' && o.paymentStatus === 'unpaid' ? '<span class="muted">Not billed</span>' : html.payBadge(o.paymentStatus));
-
   const userCandy = document.querySelector('table[data-table="user-candy"]');
   if (userCandy) {
     const dt = new DataTable(userCandy, baseOptions(userCandy, {
@@ -1836,12 +1872,6 @@
     const MAX_CANDY = 1000000; // MAX_AMOUNT di src/candy.js
     const filter = document.querySelector('[data-candy-filter]');
     const todo = document.querySelector('[data-candy-todo]');
-    const STATE = {
-      waiting: ['Awaiting approval', 'badge-warn'],
-      queued: ['Queued', 'badge-processing'],
-      sending: ['Sending…', 'badge-processing'],
-      review: ['Needs review', 'badge-danger'],
-    };
     const loadRows = serverAjax('/admin/popularity/api/orders', () => ({ status: filter.value }));
     const dt = new DataTable(adminCandy, baseOptions(adminCandy, {
       serverSide: true,
@@ -1868,11 +1898,8 @@
         {
           data: 'state', orderable: false,
           render: (s, t, o) => {
-            // waiting + error = percobaan terakhir ditolak server, tidak ada yang terkirim
-            const [label, cls] = s === 'waiting' && o.error ? ['Not sent', 'badge-danger'] : STATE[s] || [];
-            const badge = label ? `<span class="badge ${cls}">${label}</span>` : html.badge(o.status);
             const text = o.error || o.note;
-            return `<div class="cell-stack">${badge}${text ? `<div class="small candy-note">${esc(text)}</div>` : ''}</div>`;
+            return `<div class="cell-stack">${candyBadge(o)}${text ? `<div class="small candy-note">${esc(text)}</div>` : ''}</div>`;
           },
         },
         {
@@ -1884,6 +1911,7 @@
             if (o.state === 'waiting') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="approve" data-id="${esc(o.id)}">Send</button> ${edit} ${no}`;
             if (o.state === 'queued') return o.sent ? edit : `${edit} ${no}`;
             if (o.state === 'review') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="resolve" data-id="${esc(o.id)}">Resolve</button> ${edit}`;
+            if (o.status === 'completed' && o.paymentStatus === 'unpaid') return `<button type="button" class="btn btn-sm" data-candy-act="paid" data-id="${esc(o.id)}">Mark paid</button>`;
             return '';
           },
         },
@@ -1962,6 +1990,8 @@
         body = { name: v.name, amount: v.amount, itemId };
       } else if (act === 'approve') {
         if (!(await confirmUI({ title: 'Send this order?', message: 'The candy is sent to this player and cannot be taken back.', details, okText: 'Send' }))) return;
+      } else if (act === 'paid') {
+        if (!(await confirmUI({ title: 'Mark this order as paid?', message: 'It is removed from the user\'s bill. You can undo this in Payments, under Paid orders.', details, okText: 'Mark paid' }))) return;
       } else {
         const note = await confirmUI({ title: 'Reject this order?', message: 'Nothing is sent and the order is cancelled.', details, tone: 'danger', okText: 'Reject', input: { label: 'Reason (optional, visible to the user)', maxlength: 300 } });
         if (note === null) return;

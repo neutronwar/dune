@@ -11,6 +11,7 @@ const CandySend = require('../models/CandySend');
 const candy = require('../candy');
 const serverApi = require('../serverApi');
 const { escapeRegex } = require('../utils/helpers');
+const { publishOrder } = require('../realtime');
 const { formatMoney, candyPricesOf, normCurrency } = require('../utils/money');
 
 const router = express.Router();
@@ -195,6 +196,7 @@ const orderRow = (o) => ({
   note: o.candy.note,
   status: o.status,
   paymentStatus: o.paymentStatus,
+  closedAt: o.closedAt || null,
 });
 
 const FILTERS = {
@@ -259,6 +261,20 @@ router.post('/orders/:id/reject', async (req, res) => {
   res.json({ ok: true, message: `Order rejected.${order.paymentStatus === 'unpaid' ? ' It is not billed.' : ' It was already paid or is in a payment: refund the user yourself if needed.'}` });
 });
 
+// Tandai lunas order yang sudah Completed (tagihannya sudah final). Bisa dibatalkan di Payments > Paid orders.
+// Order yang sedang di dalam pembayaran (pending) tidak disentuh.
+router.post('/orders/:id/paid', async (req, res) => {
+  const { _id, price, currency } = req.order;
+  const order = await Order.findOneAndUpdate(
+    { _id, status: 'completed', paymentStatus: 'unpaid', price },
+    { $set: { paymentStatus: 'paid', paidAt: new Date(), paidAmount: price, paidCurrency: currency } },
+    { returnDocument: 'after' }
+  );
+  if (!order) return res.status(409).json({ ok: false, error: CHANGED });
+  publishOrder('updated', order);
+  res.json({ ok: true, message: `Order marked as Paid (${formatMoney(price, currency)}).` });
+});
+
 // Order yang berhenti di tengah: arrived = total candy yang benar-benar sampai menurut pengecekan admin
 router.post('/orders/:id/resolve', async (req, res) => {
   const { amount } = req.order.candy;
@@ -282,3 +298,4 @@ router.post('/orders/:id/resolve', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.orderRow = orderRow; // dipakai dashboard admin

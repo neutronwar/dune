@@ -24,7 +24,8 @@ router.use('/settings', require('./settings'));
 // Alamat lama menu Server
 router.get(['/server', '/server/:id'], (req, res) => res.redirect('/admin/settings'));
 // Menu Popularity: total candy, order candy, kirim manual (lihat routes/popularity.js)
-router.use('/popularity', require('./popularity'));
+const popularity = require('./popularity');
+router.use('/popularity', popularity);
 // Menu History Webhook (lihat routes/webhooks.js)
 router.use('/webhooks', require('./webhooks'));
 
@@ -128,16 +129,17 @@ async function dashboardData(selfId) {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
-  const [totalUsers, totalAdmins, inactiveUsers, totalOrders, todayOrders, byStatus, recentOrders, recentUsers] =
+  const [totalUsers, totalAdmins, inactiveUsers, totalOrders, todayOrders, byStatus, recentOrders, recentCandy, recentUsers] =
     await Promise.all([
       User.countDocuments({ role: 'user' }),
       User.countDocuments({ role: 'admin' }),
       User.countDocuments({ isActive: false }),
-      // Angka & tabel dashboard = order Invite Link; order candy ada di menu Popularity
+      // Angka dashboard = order Invite Link saja; order candy hanya tampil di tabel recentCandy
       Order.countDocuments(Order.LINK),
       Order.countDocuments({ ...Order.LINK, createdAt: { $gte: startOfToday } }),
       Order.aggregate([{ $match: Order.LINK }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
       Order.find(Order.LINK).sort({ createdAt: -1 }).limit(10).populate('user', 'name username'),
+      Order.find(Order.CANDY).sort({ createdAt: -1 }).limit(10).populate('user', 'name username currency candyPrices'),
       User.find().sort({ createdAt: -1 }).limit(10),
     ]);
 
@@ -147,6 +149,7 @@ async function dashboardData(selfId) {
   return {
     stats: { totalUsers, totalAdmins, inactiveUsers, totalOrders, todayOrders, ...status },
     recentOrders: recentOrders.map(orderRow),
+    recentCandy: recentCandy.map(popularity.orderRow),
     recentUsers: recentUsers.map((u) => userRow(u, selfId)),
   };
 }
