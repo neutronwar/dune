@@ -17,6 +17,7 @@ const { formatMoney, candyPricesOf, normCurrency } = require('../utils/money');
 const router = express.Router();
 const NO_SERVER = 'The server is not set up yet. Fill it in on the Settings page.';
 const HISTORY = 50;
+const STOPPING = 'Stopping. Accounts that are already sending finish first; the final count follows in a moment.';
 
 const row = (s) => ({
   id: String(s._id),
@@ -37,6 +38,7 @@ const row = (s) => ({
   attempt: s.attempt || 0, // kirim ulang otomatis sejak tindakan admin terakhir
   legacyResend: Boolean(s.retryOf), // data lama: kirim ulang di baris baru
   continued: Boolean(s.previous?.status), // pending yang melanjutkan baris ini: dibatalkan = kembali ke hasil sebelumnya
+  stopping: s.status === 'sending' && Boolean(s.stop), // stop sudah diminta, menunggu hasil akhir dari server
   createdAt: s.createdAt,
 });
 
@@ -132,6 +134,14 @@ router.post('/sends/:id/cancel', async (req, res) => {
     return res.status(409).json({ ok: false, error: 'This send has already started (or was removed), so it can no longer be cancelled.' });
   }
   res.json({ ok: true, message: 'Send cancelled. Nothing was sent.' });
+});
+
+// Hentikan pengiriman yang sedang berjalan. Order-nya (jika ada) menunggu keputusan admin di Needs review.
+router.post('/sends/:id/stop', async (req, res) => {
+  const done = await candy.stop({ _id: req.params.id }, 'stop');
+  if (!done) return res.status(409).json({ ok: false, error: 'This send is not running any more.' });
+  if (done.error) return res.status(409).json({ ok: false, error: done.error });
+  res.json({ ok: true, message: STOPPING });
 });
 
 // Ganti nickname kirim manual yang masih menunggu di antrean
@@ -256,8 +266,33 @@ router.post('/orders/:id/edit', async (req, res) => {
   res.json({ ok: true, message });
 });
 
+const noteOf = (req) => String(req.body.note || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+
+// Hentikan pengiriman order ini; setelah berhenti order masuk Needs review (kirim sisanya atau selesaikan)
+router.post('/orders/:id/stop', async (req, res) => {
+  const done = await candy.stop({ order: req.order._id }, 'stop');
+  if (!done) return res.status(409).json({ ok: false, error: CHANGED });
+  if (done.error) return res.status(409).json({ ok: false, error: done.error });
+  res.json({ ok: true, message: STOPPING });
+});
+
+// Batalkan order: yang sedang dikirim dihentikan dulu. Jika sebagian sudah terkirim, order ditutup sebagai Completed
+// dan hanya bagian itu yang ditagih.
+router.post('/orders/:id/cancel', async (req, res) => {
+  const done = await candy.cancelOrder(req.order, noteOf(req));
+  if (!done) return res.status(409).json({ ok: false, error: CHANGED });
+  if (done.error) return res.status(409).json({ ok: false, error: done.error });
+  if (done.stopping) return res.json({ ok: true, message: `${STOPPING} The order is closed after that.` });
+  const { order, repriced } = done;
+  let message = order.status === 'cancelled' ? 'Order cancelled.' : 'The rest is cancelled. The order is closed with what was already sent.';
+  if (repriced) message += ` The bill is now ${formatMoney(order.price, order.currency)}.`;
+  else if (order.paymentStatus !== 'unpaid') message += LOCKED;
+  else if (order.status === 'cancelled') message += ' It is not billed.';
+  res.json({ ok: true, message });
+});
+
 router.post('/orders/:id/reject', async (req, res) => {
-  const order = await candy.reject(req.order._id, String(req.body.note || '').replace(/\s+/g, ' ').trim().slice(0, 300));
+  const order = await candy.reject(req.order._id, noteOf(req));
   if (!order) return res.status(409).json({ ok: false, error: CHANGED });
   res.json({ ok: true, message: `Order rejected.${order.paymentStatus === 'unpaid' ? ' It is not billed.' : ' It was already paid or is in a payment: refund the user yourself if needed.'}` });
 });

@@ -1909,7 +1909,9 @@
             // Nickname, jumlah & jenis candy bisa diubah selama order belum dikirim atau berhenti
             const edit = `<button type="button" class="btn btn-sm" data-candy-act="edit" data-id="${esc(o.id)}">Edit</button>`;
             if (o.state === 'waiting') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="approve" data-id="${esc(o.id)}">Send</button> ${edit} ${no}`;
-            if (o.state === 'queued') return o.sent ? edit : `${edit} ${no}`;
+            const cancel = `<button type="button" class="btn btn-sm btn-danger" data-candy-act="cancel" data-id="${esc(o.id)}">Cancel order</button>`;
+            if (o.state === 'queued') return `${edit} ${cancel}`;
+            if (o.state === 'sending') return `<button type="button" class="btn btn-sm" data-candy-act="stop" data-id="${esc(o.id)}">Stop</button> ${cancel}`;
             if (o.state === 'review') return `<button type="button" class="btn btn-sm btn-primary" data-candy-act="resolve" data-id="${esc(o.id)}">Resolve</button> ${edit}`;
             if (o.status === 'completed' && o.paymentStatus === 'unpaid') return `<button type="button" class="btn btn-sm" data-candy-act="paid" data-id="${esc(o.id)}">Mark paid</button>`;
             return '';
@@ -1992,6 +1994,18 @@
         if (!(await confirmUI({ title: 'Send this order?', message: 'The candy is sent to this player and cannot be taken back.', details, okText: 'Send' }))) return;
       } else if (act === 'paid') {
         if (!(await confirmUI({ title: 'Mark this order as paid?', message: 'It is removed from the user\'s bill. You can undo this in Payments, under Paid orders.', details, okText: 'Mark paid' }))) return;
+      } else if (act === 'stop') {
+        if (!(await confirmUI({ title: 'Stop sending?', message: 'Candy that was already sent cannot be taken back, and accounts that are sending right now finish first. The order then waits under Needs review, where you can send the rest or finish it.', details, tone: 'danger', okText: 'Stop sending', cancelText: 'Keep sending' }))) return;
+      } else if (act === 'cancel') {
+        const bill = o.paymentStatus === 'unpaid' ? 'only that part is billed' : 'the bill does not change because it is already paid or in a payment: refund the difference yourself';
+        const message = o.state === 'sending'
+          ? `Sending is stopped first. Candy that was already sent cannot be taken back: if any arrived, the order is closed as Completed and ${bill}.`
+          : o.sent
+            ? `${count(o.sent)} of ${count(o.amount)} was already sent. The rest is not sent, the order is closed as Completed and ${bill}.`
+            : `Nothing was sent yet. ${o.paymentStatus === 'unpaid' ? 'The order is not billed.' : 'It is already paid or in a payment: refund the user yourself if needed.'}`;
+        const note = await confirmUI({ title: 'Cancel this order?', message, details, tone: 'danger', okText: 'Cancel order', cancelText: 'Keep it', input: { label: 'Reason (optional, visible to the user)', maxlength: 300 } });
+        if (note === null) return;
+        body = { note };
       } else {
         const note = await confirmUI({ title: 'Reject this order?', message: 'Nothing is sent and the order is cancelled.', details, tone: 'danger', okText: 'Reject', input: { label: 'Reason (optional, visible to the user)', maxlength: 300 } });
         if (note === null) return;

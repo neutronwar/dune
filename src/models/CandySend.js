@@ -40,6 +40,9 @@ const candySendSchema = new mongoose.Schema(
     // Hasil sebelum kirim ulang yang masih pending, dikembalikan jika dibatalkan
     previous: { type: mongoose.Schema.Types.Mixed, default: null },
     retryOf: { type: mongoose.Schema.Types.ObjectId, ref: 'CandySend', default: null }, // data lama: kirim ulang di baris baru
+    // Admin meminta pengiriman yang berjalan dihentikan: stop = hentikan saja, cancel = hentikan lalu tutup order-nya
+    stop: { type: String, enum: ['', 'stop', 'cancel'], default: '' },
+    stopNote: { type: String, default: '', maxlength: 300 }, // alasan pembatalan, tampil ke user
     finishedAt: { type: Date, default: null },
   },
   { timestamps: true }

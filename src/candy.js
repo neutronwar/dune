@@ -186,8 +186,11 @@ async function noteFailure({ recipient, itemId, requested, sent, reason }) {
   return send;
 }
 
-// Alasan gagal dari launcher yang sudah diterima untuk pengiriman ini (webhook candy_send_failed)
-const reasonOf = async (doc) => (await CandySend.findById(doc._id).select('reason').lean())?.reason || '';
+// Yang diterima selama pengiriman ini berjalan: alasan gagal dari launcher (webhook candy_send_failed) dan permintaan stop
+async function notesOf(doc) {
+  const s = await CandySend.findById(doc._id).select('reason stop stopNote').lean();
+  return { reason: s?.reason || '', stop: s?.stop || '', stopNote: s?.stopNote || '' };
+}
 
 // Simpan hasil di riwayat. result.sent = jumlah putaran ini; yang disimpan = total semua putaran (base + putaran ini).
 async function finish(doc, result) {
@@ -200,7 +203,7 @@ async function finish(doc, result) {
   // ke antrean di posisinya semula
   if (temporary && doc.order) await CandySend.deleteOne({ _id: doc._id });
   else if (temporary) await CandySend.updateOne({ _id: doc._id }, { $set: { status: 'pending', error: `${WAITING}: ${saved.error}` } });
-  else if (!doc.order && resendable(result, doc.attempt || 0)) await continueRest(doc, saved);
+  else if (!doc.order && resendable(result, doc.attempt || 0) && !(await notesOf(doc)).stop) await continueRest(doc, saved);
   else await CandySend.updateOne({ _id: doc._id }, { $set: { ...saved, finishedAt: new Date(), previous: null } });
   log(`${CandySend.ITEMS[doc.itemId]} to ${doc.recipient}: ${result.status} (${result.sent ?? '?'}/${want(doc)}${base ? `, ${saved.sent ?? '?'}/${doc.amount} in total` : ''})${result.error ? ` - ${result.error}` : ''}`);
   return result;
@@ -262,6 +265,41 @@ async function cancel(id) {
 async function rename(id, recipient) {
   const { matchedCount } = await CandySend.updateOne({ _id: id, status: 'pending', order: null }, { $set: { recipient } });
   return matchedCount > 0;
+}
+
+/**
+ * Hentikan pengiriman yang sedang berjalan di server (filter: { _id } atau { order }). mode 'stop' = hentikan saja,
+ * 'cancel' = setelah berhenti order-nya ditutup (lihat settle). Yang sudah terkirim tidak bisa ditarik; jumlah akhirnya
+ * tetap dibaca follow(). Mengembalikan { error }, { send }, atau null jika tidak ada yang berjalan.
+ */
+async function stop(filter, mode, note = '') {
+  const send = await CandySend.findOne({ ...filter, status: 'sending' });
+  if (!send) return null;
+  if (!send.remoteId) return { error: 'This send is still being handed to the server. Try again in a few seconds.' };
+  const server = await Server.current({ withKey: true });
+  if (!server) return { error: 'The server is not set up yet. Fill it in on the Settings page.' };
+  // Dicatat sebelum request: hasilnya bisa terbaca sebelum balasan stop datang. Permintaan cancel tidak diturunkan jadi stop.
+  if (send.stop !== 'cancel' || mode === 'cancel') {
+    const { matchedCount } = await CandySend.updateOne({ _id: send._id, status: 'sending' }, { $set: { stop: mode, stopNote: note } });
+    if (!matchedCount) return null;
+  }
+  try {
+    await serverApi.candyCancel(server, send.remoteId);
+  } catch (err) {
+    if (!(err instanceof serverApi.ServerApiError)) throw err;
+    // 409 = baru saja selesai di server dan hasilnya belum dibaca: permintaan tetap berlaku (sisanya tidak dikirim ulang)
+    if (err.httpStatus !== 409) {
+      await CandySend.updateOne({ _id: send._id, status: 'sending' }, { $set: { stop: send.stop || '', stopNote: send.stopNote || '' } });
+      return {
+        error: /no route/i.test(err.message)
+          ? 'The launcher on the server does not support stopping a send from here yet. Update it, or press Stop in the launcher itself.'
+          : `The send could not be stopped: ${err.message}`,
+      };
+    }
+  }
+  log(`${CandySend.ITEMS[send.itemId]} to ${send.recipient}: ${mode} requested by the admin`);
+  if (send.order) await change(send.order, ['sending'], { 'candy.error': mode === 'cancel' || send.stop === 'cancel' ? 'Stopping, then this order is closed…' : 'Stopping…' });
+  return { send };
 }
 
 // Kirim manual yang sudah selesai tapi tidak lengkap: boleh dikirim ulang lewat tombol Resend
@@ -496,6 +534,40 @@ const reject = (id, note) =>
   change(id, ['waiting', 'queued'], { status: 'cancelled', closedAt: new Date(), 'candy.state': 'done', 'candy.error': '', 'candy.note': note }, { 'candy.sent': 0 });
 
 /**
+ * Tutup order dengan jumlah yang sampai: 0 = Cancelled (tidak ditagih), selain itu Completed dan, selama belum dibayar,
+ * hanya jumlah yang sampai yang ditagih. Mengembalikan { order, repriced } atau null jika order sudah berubah.
+ */
+async function closeOrder(order, states, arrived, { note = '', guard = {} } = {}) {
+  const c = order.candy;
+  const set = {
+    status: arrived > 0 ? 'completed' : 'cancelled',
+    closedAt: new Date(),
+    'candy.state': 'done',
+    'candy.sent': arrived,
+    'candy.error': '',
+    ...(note ? { 'candy.note': note } : {}),
+  };
+  if (arrived > 0 && arrived < c.amount) {
+    const price = candyTotal(arrived, c.unitPrice, order.currency);
+    const repriced = await change(order._id, states, { ...set, price }, { ...guard, paymentStatus: 'unpaid' });
+    if (repriced) return { order: repriced, repriced: true };
+  }
+  const closed = await change(order._id, states, set, guard);
+  return closed && { order: closed, repriced: false };
+}
+
+/**
+ * Batalkan order dari admin. Yang belum dikirim / sisanya masih antre langsung ditutup; yang sedang dikirim dihentikan
+ * dulu di server, lalu ditutup settle() dengan jumlah yang sampai. Order di review ditutup lewat resolve(), karena
+ * jumlah yang sampai harus dicek admin. Mengembalikan { error }, { stopping: true }, { order, repriced }, atau null.
+ */
+async function cancelOrder(order, note) {
+  if (order.candy.state !== 'sending') return closeOrder(order, ['waiting', 'queued'], order.candy.sent, { note, guard: { 'candy.sent': order.candy.sent } });
+  const stopped = await stop({ order: order._id }, 'cancel', note);
+  return stopped && (stopped.error ? stopped : { stopping: true });
+}
+
+/**
  * Selesaikan order di state review setelah admin mengecek jumlah yang benar-benar sampai (arrived).
  * resend = kirim sisanya; selain itu order ditutup dan, selama belum dibayar, hanya jumlah yang sampai yang ditagih.
  * Mengembalikan { order, repriced } atau null jika order sudah berubah.
@@ -507,30 +579,23 @@ async function resolve(order, { arrived, resend }, admin) {
     if (queued) pump();
     return queued && { order: queued, repriced: false };
   }
-  const set = {
-    status: arrived > 0 ? 'completed' : 'cancelled',
-    closedAt: new Date(),
-    'candy.state': 'done',
-    'candy.sent': arrived,
-    'candy.error': '',
-  };
-  if (arrived > 0 && arrived < order.candy.amount) {
-    const price = candyTotal(arrived, order.candy.unitPrice, order.currency);
-    const repriced = await change(id, ['review'], { ...set, price }, { paymentStatus: 'unpaid' });
-    if (repriced) return { order: repriced, repriced: true };
-  }
-  const closed = await change(id, ['review'], set);
-  return closed && { order: closed, repriced: false };
+  return closeOrder(order, ['review'], arrived);
 }
 
 // Terapkan hasil kirim ke order. true = berhenti dulu, server belum bisa menerima.
 async function settle(order, result) {
   const sent = order.candy.sent + (result.sent || 0);
   const partly = sent > 0;
+  // Jumlah terkirimnya pasti (stopped dengan error = sebagian balasan game hilang)
+  const certain = ['complete', 'partial', 'rejected'].includes(result.status) || (result.status === 'stopped' && !result.error);
+  if (result.stop === 'cancel' && certain && sent < order.candy.amount) {
+    await closeOrder(order, ['sending'], sent, { note: result.stopNote });
+    return false;
+  }
   let set;
-  if (result.status === 'complete') {
+  if (certain && sent >= order.candy.amount) {
     set = { status: 'completed', closedAt: new Date(), 'candy.state': 'done', 'candy.sent': order.candy.amount, 'candy.error': '' };
-  } else if (resendable(result, order.candy.resends || 0)) {
+  } else if (!result.stop && resendable(result, order.candy.resends || 0)) {
     // Sisanya dikirim ulang otomatis; queuedAt tetap, jadi langsung dikirim berikutnya
     const resends = (order.candy.resends || 0) + 1;
     set = { 'candy.state': 'queued', 'candy.sent': sent, 'candy.resends': resends, 'candy.error': `Partly sent: ${fmt(sent)} of ${fmt(order.candy.amount)}. Sending the rest again (resend ${resends}/${MAX_RESENDS}).` };
@@ -540,7 +605,7 @@ async function settle(order, result) {
     set = { status: partly ? 'processing' : 'pending', 'candy.state': state, 'candy.error': withReason(`${result.temporary ? WAITING : 'Not sent'}: ${result.error}`, !result.temporary && result.reason) };
   } else {
     const what = `${fmt(sent)} of ${fmt(order.candy.amount)} is known to be sent.`;
-    const why = result.error || (result.reason ? '' : SEE_HISTORY);
+    const why = result.error || (result.stop ? 'Stopped by the admin.' : result.reason ? '' : SEE_HISTORY);
     set = { 'candy.state': 'review', 'candy.sent': Math.min(sent, order.candy.amount), 'candy.error': withReason(`${what} ${why}`.trim(), result.reason) };
   }
   await change(order._id, ['sending'], set);
@@ -571,14 +636,14 @@ async function sendOrder(server) {
   if (!doc) return true;
   publishOrder('updated', order);
   const result = await run(server, doc);
-  return settle(order, { ...result, reason: await reasonOf(doc) });
+  return settle(order, { ...result, ...(await notesOf(doc)) });
 }
 
 // Kirim manual yang menunggu di antrean. true = berhenti dulu.
 async function sendManual(server, id) {
   let doc;
   try {
-    doc = await CandySend.findOneAndUpdate({ _id: id, status: 'pending' }, { $set: { status: 'sending', error: '', remoteId: '', progress: null } }, { returnDocument: 'after' });
+    doc = await CandySend.findOneAndUpdate({ _id: id, status: 'pending' }, { $set: { status: 'sending', error: '', remoteId: '', progress: null, stop: '', stopNote: '' } }, { returnDocument: 'after' });
   } catch (err) {
     if (err.code === 11000) return true; // ada pengiriman lain yang berjalan
     throw err;
@@ -629,7 +694,7 @@ async function resume(server, doc) {
   const result = await follow(server, doc).catch((err) => ({ status: 'unknown', error: `${err.message} ${CHECK_FIRST}` }));
   await finish(doc, result);
   const order = doc.order && await Order.findOne({ _id: doc.order, 'candy.state': 'sending' });
-  if (order) await settle(order, { ...result, reason: await reasonOf(doc) });
+  if (order) await settle(order, { ...result, ...(await notesOf(doc)) });
 }
 
 // Saat aplikasi mulai: pengiriman yang sudah punya id di server diikuti lagi. Yang terputus sebelum diterima server
@@ -654,4 +719,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, parseName, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeWithinStock, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, parseName, cancel, stop, cancelOrder, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeWithinStock, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

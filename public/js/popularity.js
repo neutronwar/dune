@@ -101,6 +101,7 @@
     return btn;
   }
   function sendActions(s) {
+    if (s.status === 'sending') return s.stopping ? null : el('div', 'candy-actions', actionBtn(s, 'stop', 'Stop', 'btn btn-sm btn-danger'));
     if (s.order) return null;
     if (s.status === 'pending') return el('div', 'candy-actions', actionBtn(s, 'edit', 'Edit'), actionBtn(s, 'cancel', 'Cancel', 'btn btn-sm btn-danger'));
     if (RESENDABLE.includes(s.status)) return el('div', 'candy-actions', actionBtn(s, 'resend', 'Resend'));
@@ -108,7 +109,7 @@
   }
 
   function sendRow(s) {
-    const [label, cls] = STATUS[s.status] || [s.status, 'badge-off'];
+    const [label, cls] = s.stopping ? ['Stopping…', 'badge-warn'] : STATUS[s.status] || [s.status, 'badge-off'];
     let failed = null;
     if (s.failures) {
       failed = el('details', 'small candy-failures', el('summary', '', `${fmt(s.failures)} account(s) failed`),
@@ -263,6 +264,18 @@
     return ok && ['cancel']; // [aksi, isian] untuk sendApi
   }
 
+  async function stopSend(s) {
+    const ok = await window.uiConfirm({
+      title: 'Stop this send?',
+      message: `${fmt(s.sent)} of ${fmt(s.amount)} ${s.candy} was sent to ${s.recipient} so far. Candy that was already sent cannot be taken back, and accounts that are sending right now finish first.`
+        + (s.order ? ' The order then waits under Needs review.' : ' You can resend the rest later.'),
+      tone: 'danger',
+      okText: 'Stop sending',
+      cancelText: 'Keep sending',
+    });
+    return ok && ['stop'];
+  }
+
   async function editSend(s) {
     const v = await window.uiConfirm({
       title: 'Edit nickname',
@@ -293,7 +306,7 @@
     return v && ['resend', { name: v.name, amount: v.amount }];
   }
 
-  const ACTIONS = { cancel: cancelSend, edit: editSend, resend: resendSend };
+  const ACTIONS = { cancel: cancelSend, stop: stopSend, edit: editSend, resend: resendSend };
   sendsBody.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-send-act]');
     const s = btn && sends.find((x) => x.id === btn.dataset.id);

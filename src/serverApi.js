@@ -8,6 +8,7 @@
 //   POST <apiUrl>/api/candy  {name, amount, itemId, leaveCurrent?, leaveAfter?}  -> kirim candy (menu Popularity):
 //        launcher baru menjawab 202 {accepted, last: {id}} langsung dan mengirim di latar belakang
 //   GET <apiUrl>/api/candy/status?id=<id>  -> progres / hasil pengiriman candy itu
+//   POST <apiUrl>/api/candy/cancel  {id}  -> hentikan pengiriman candy itu; hasil akhirnya tetap dibaca dari status
 //   POST <apiUrl>/api/link  {"url": "<link order>", "count": <jumlah yang dibutuhkan>}  -> kirim order ke server
 const http = require('http');
 const https = require('https');
@@ -159,6 +160,7 @@ const api = {
   job: (server, id) => call(server, `/api/jobs/${encodeURIComponent(id)}`),
   candyTotals: (server) => call(server, '/api/candy/totals'),
   candyStatus: (server, id) => call(server, '/api/candy/status', { id }),
+  candyCancel: (server, id) => call(server, '/api/candy/cancel', {}, { method: 'POST', body: { id } }),
   link: (server, url, count) => call(server, '/api/link', {}, { method: 'POST', body: count > 0 ? { url, count } : { url } }),
 };
 
