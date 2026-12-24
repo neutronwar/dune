@@ -113,7 +113,7 @@ router.post('/popularity/orders', requireAuth, async (req, res) => {
     return fail(403, `This order (${formatMoney(quote.total, quote.currency)}) would bring your unpaid bill to ${formatMoney(after, limit.currency)}, above the ${formatMoney(limit.limit, limit.currency)} limit. Pay your current bill or order less.`);
   }
   // Order baru + order lain yang belum selesai tidak boleh melebihi stok
-  const placed = await candy.placeUserOrder(req.user, data, quote);
+  const placed = await candy.placeWithinStock(req.user, data, quote);
   if (placed.error) return fail(409, placed.error);
   req.flash('success', 'Order submitted. You can follow its status below.');
   res.redirect('/popularity');

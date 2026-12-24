@@ -99,7 +99,7 @@ router.get('/api/sends', async (req, res) => {
 
 // Masukkan ke antrean kirim (langsung dikirim jika server bebas); hasilnya dibaca halaman lewat /api/sends
 // Tambah order candy dari admin untuk user yang dipilih: ditagih dengan harga user itu, status bayar pilihan admin,
-// langsung masuk antrean kirim (tanpa persetujuan, cek stok, dan batas tagihan belum lunas).
+// langsung masuk antrean kirim (tanpa persetujuan dan batas tagihan belum lunas). Ditolak jika bersama order lain yang belum selesai melebihi stok.
 router.post('/orders', async (req, res) => {
   if ((await Setting.popularityClose()).closed) {
     return res.status(403).json({ ok: false, error: 'Popularity is closed: the deadline has passed, so this order was rejected.' });
@@ -112,7 +112,8 @@ router.post('/orders', async (req, res) => {
   const quote = candy.quote(owner, data);
   if (!quote) return res.status(422).json({ ok: false, error: `No ${CandySend.ITEMS[data.itemId]} price is set for ${owner.name}. Set it in the user form first.` });
   const paid = req.body.paymentStatus === 'paid';
-  const order = await candy.placeOrder(owner, data, quote, { admin: req.user, paid });
+  const { order, error: noStock } = await candy.placeWithinStock(owner, data, quote, { admin: req.user, paid });
+  if (noStock) return res.status(409).json({ ok: false, error: noStock });
   res.status(201).json({
     ok: true,
     id: String(order._id),

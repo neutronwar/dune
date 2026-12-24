@@ -6,7 +6,7 @@
 //
 // Server hanya bisa menjalankan satu pengiriman: antrean dikirim satu per satu, urut dari yang paling lama masuk antrean.
 // Kiriman admin dari menu Popularity adalah order untuk user yang dipilih (dengan tagihan & status bayar), lihat
-// placeOrder. Kirim manual lama tanpa order (CandySend pending) tetap dikirim lewat antrean yang sama dan bisa dibatalkan,
+// placeWithinStock. Kirim manual lama tanpa order (CandySend pending) tetap dikirim lewat antrean yang sama dan bisa dibatalkan,
 // diganti nickname-nya, atau dikirim ulang dari riwayat.
 //
 // Hasil Partly sent (jumlah terkirimnya pasti) dikirim ulang sisanya secara otomatis, langsung berikutnya di antrean,
@@ -351,12 +351,18 @@ async function freshStock() {
   return stockCache.value;
 }
 
-// Pesan penolakan jika order baru + yang masih harus dikirim melebihi stok; null = boleh (juga jika stok tidak terbaca)
-async function stockError({ itemId, amount }) {
+// Pesan penolakan jika order baru + yang masih harus dikirim melebihi stok; null = boleh (juga jika stok tidak terbaca).
+// Admin melihat angkanya dan boleh memakai sisa stok di bawah MIN_STOCK; user tidak.
+async function stockError({ itemId, amount }, forAdmin) {
   const queued = await reserved(); // dibaca sebelum stok: kiriman yang selesai di antaranya tidak membuat stok terlihat lebih banyak
   const stock = await freshStock();
   if (!stock) return null;
   const free = stock[itemId] - queued[itemId];
+  if (forAdmin) {
+    return amount > free
+      ? `Not enough ${CandySend.ITEMS[itemId]}: the stock is ${fmt(stock[itemId])} and ${fmt(queued[itemId])} is still to be sent for other orders, so at most ${fmt(Math.max(0, free))} can be added.`
+      : null;
+  }
   if (free < MIN_STOCK) return `${CandySend.ITEMS[itemId]} is out of stock right now. Please try again later.`;
   if (amount > free) return `There is not enough ${CandySend.ITEMS[itemId]} in stock for ${fmt(amount)}, because other orders are still waiting to be sent. Order less or try again later.`;
   return null;
@@ -415,14 +421,14 @@ async function placeOrder(user, data, { unitPrice, currency, total }, { admin = 
 }
 
 /**
- * Order dari user: ditolak ({ error }) jika bersama order lain yang belum selesai melebihi stok, selain itu { order }.
+ * Order baru (user atau admin): ditolak ({ error }) jika bersama order lain yang belum selesai melebihi stok, selain itu { order }.
  * Diperiksa & disimpan satu per satu, supaya dua order bersamaan tidak sama-sama memakai stok yang sama.
  */
 let placing = Promise.resolve();
-function placeUserOrder(user, data, price) {
+function placeWithinStock(user, data, price, options = {}) {
   const result = placing.then(async () => {
-    const error = await stockError(data);
-    return error ? { error } : { order: await placeOrder(user, data, price) };
+    const error = await stockError(data, Boolean(options.admin));
+    return error ? { error } : { order: await placeOrder(user, data, price, options) };
   });
   placing = result.catch(() => {});
   return result;
@@ -648,4 +654,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, parseName, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, placeUserOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, parseName, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeWithinStock, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

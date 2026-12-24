@@ -95,7 +95,7 @@
       </label>
       <label>Amount
         <input type="number" name="amount" min="1" max="<%= maxAmount %>" step="1" value="1000" required inputmode="numeric">
-        <small class="muted field-hint">Total to send. If the stock is too low, nothing is sent.</small>
+        <small class="muted field-hint">Rejected if this and the unfinished orders together exceed the stock.</small>
       </label>
       <label>Candy
         <select name="itemId">
