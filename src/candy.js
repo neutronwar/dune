@@ -327,13 +327,50 @@ async function readStock() {
 }
 
 /**
- * Jenis candy yang stoknya cukup: { 840: true, 841: false }. Stok = total dari server (hanya akun yang terhubung).
+ * Candy yang masih harus dikirim per jenis: sisa semua order yang belum selesai (menunggu, antre, dikirim, review)
+ * ditambah kirim manual yang antre / berjalan. Yang sudah terkirim (progress) tidak dihitung: stok server sudah berkurang.
+ */
+async function reserved() {
+  const [orders, sends] = await Promise.all([
+    Order.find({ ...Order.CANDY, ...OPEN }).select('candy.itemId candy.amount candy.sent').lean(),
+    CandySend.find({ status: { $in: ['pending', 'sending'] } }).select('order itemId amount base status progress').lean(),
+  ]);
+  const total = Object.fromEntries(Object.keys(PRICE_KEY).map((id) => [id, 0]));
+  for (const { candy: c } of orders) total[c.itemId] += Math.max(0, c.amount - (c.sent || 0));
+  for (const s of sends) {
+    if (!s.order) total[s.itemId] += want(s); // yang punya order sudah dihitung dari order-nya
+    if (s.status === 'sending') total[s.itemId] -= s.progress || 0;
+  }
+  return total;
+}
+
+// Stok terbaru untuk memeriksa order baru. Server yang baru saja tidak terbaca tidak ditunggu lagi selama STOCK_TTL_MS.
+async function freshStock() {
+  if (stockCache.until > Date.now() && (await stockCache.value) === null) return null;
+  stockCache = { until: Date.now() + STOCK_TTL_MS, value: readStock() };
+  return stockCache.value;
+}
+
+// Pesan penolakan jika order baru + yang masih harus dikirim melebihi stok; null = boleh (juga jika stok tidak terbaca)
+async function stockError({ itemId, amount }) {
+  const queued = await reserved(); // dibaca sebelum stok: kiriman yang selesai di antaranya tidak membuat stok terlihat lebih banyak
+  const stock = await freshStock();
+  if (!stock) return null;
+  const free = stock[itemId] - queued[itemId];
+  if (free < MIN_STOCK) return `${CandySend.ITEMS[itemId]} is out of stock right now. Please try again later.`;
+  if (amount > free) return `There is not enough ${CandySend.ITEMS[itemId]} in stock for ${fmt(amount)}, because other orders are still waiting to be sent. Order less or try again later.`;
+  return null;
+}
+
+/**
+ * Jenis candy yang stoknya cukup: { 840: true, 841: false }. Stok = total dari server (hanya akun yang terhubung)
+ * dikurangi yang masih harus dikirim untuk order lain.
  * null = stok tidak terbaca (server mati): order tetap boleh masuk dan menunggu server.
  */
 async function inStock() {
   if (stockCache.until < Date.now()) stockCache = { until: Date.now() + STOCK_TTL_MS, value: readStock() };
-  const stock = await stockCache.value;
-  return stock && Object.fromEntries(Object.entries(stock).map(([itemId, n]) => [itemId, n >= MIN_STOCK]));
+  const [stock, queued] = await Promise.all([stockCache.value, reserved()]);
+  return stock && Object.fromEntries(Object.entries(stock).map(([itemId, n]) => [itemId, n - queued[itemId] >= MIN_STOCK]));
 }
 
 /* ------------------------------- Order candy ------------------------------ */
@@ -375,6 +412,20 @@ async function placeOrder(user, data, { unitPrice, currency, total }, { admin = 
   publishOrder('created', order);
   if (queue) pump();
   return order;
+}
+
+/**
+ * Order dari user: ditolak ({ error }) jika bersama order lain yang belum selesai melebihi stok, selain itu { order }.
+ * Diperiksa & disimpan satu per satu, supaya dua order bersamaan tidak sama-sama memakai stok yang sama.
+ */
+let placing = Promise.resolve();
+function placeUserOrder(user, data, price) {
+  const result = placing.then(async () => {
+    const error = await stockError(data);
+    return error ? { error } : { order: await placeOrder(user, data, price) };
+  });
+  placing = result.catch(() => {});
+  return result;
 }
 
 // Ubah order hanya jika candy.state masih seperti yang dilihat admin (aman dari klik ganda / dua admin)
@@ -597,4 +648,4 @@ async function start() {
   pump();
 }
 
-module.exports = { parse, parseName, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };
+module.exports = { parse, parseName, cancel, rename, resend, editOrder, RESENDABLE, start, noteProgress, noteFailure, quote, inStock, placeOrder, placeUserOrder, approve, reject, resolve, MAX_AMOUNT, PRICE_KEY };

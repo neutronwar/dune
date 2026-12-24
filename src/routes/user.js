@@ -106,14 +106,15 @@ router.post('/popularity/orders', requireAuth, async (req, res) => {
   if (error) return fail(422, error);
   const quote = candy.quote(req.user, data);
   if (!quote) return fail(422, `${CandySend.ITEMS[data.itemId]} is not available for your account.`);
-  if ((await candy.inStock())?.[data.itemId] === false) return fail(409, `${CandySend.ITEMS[data.itemId]} is out of stock right now. Please try again later.`);
   // Batas tagihan belum lunas (USD), dihitung bersama tagihan Invite Link
   const limit = await unpaidLimitOf(req.user);
   const after = limit && roundMoney(limit.used + quote.total, limit.currency);
   if (limit && after > limit.limit) {
     return fail(403, `This order (${formatMoney(quote.total, quote.currency)}) would bring your unpaid bill to ${formatMoney(after, limit.currency)}, above the ${formatMoney(limit.limit, limit.currency)} limit. Pay your current bill or order less.`);
   }
-  await candy.placeOrder(req.user, data, quote);
+  // Order baru + order lain yang belum selesai tidak boleh melebihi stok
+  const placed = await candy.placeUserOrder(req.user, data, quote);
+  if (placed.error) return fail(409, placed.error);
   req.flash('success', 'Order submitted. You can follow its status below.');
   res.redirect('/popularity');
 });
